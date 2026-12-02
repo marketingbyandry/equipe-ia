@@ -1,0 +1,162 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface } from 'claude-code'
+import type { Combo } from '../types'
+import { COMBINAISONS, EMPLOYES } from '../src/equipe'
+import { VIDE } from '../src/etat'
+import { ligneSession } from '../src/journal'
+import { ecrireLigne, rejouerFile } from '../src/vault'
+import type { EnAttente, Fs } from '../src/vault'
+
+// Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
+const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
+const combo = atom({ plugin: 'equipe-ia', key: 'combo' } as const, null as Combo | null, { shape: 'combo-1' })
+const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
+const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
+const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
+const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
+const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
+const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
+
+export type Dollar = EngineInterface
+
+export const PANNEAU = 'equipe'
+const JOURS_30 = 30 * 24 * 3600 * 1000
+
+// État du processus (une session par processus) : où est le vault, quel projet, a-t-on déjà prévenu.
+export const proc = { vault: '', projet: '', aPrevenu: false }
+
+export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())
+export const tronquer = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + '…')
+export const employe = (cle: string | null) => EMPLOYES.find((e) => e.cle === cle)
+
+export function fsDe($: Dollar): Fs {
+  return {
+  read: async (p) => {
+    try {
+      const r = await $.fs.read(p)
+      return typeof r === 'string' ? r : null
+    } catch {
+      return null
+    }
+  },
+  write: async (p, s) => {
+    try {
+      await $.fs.write(p, s)
+      return true
+    } catch {
+      return false
+    }
+  },
+  list: async (d) => {
+    try {
+      return (await $.fs.list(d)).map((e) => e.name)
+    } catch {
+      return []
+    }
+  },
+  }
+}
+
+// Une écriture à la fois : deux lignes du même tour ne doivent pas se relire en parallèle.
+let chaine: Promise<unknown> = Promise.resolve()
+const enSerie = <T>(tache: () => Promise<T>): Promise<T> => {
+  const suite = chaine.then(tache, tache)
+  chaine = suite.catch(() => undefined)
+  return suite
+}
+
+export async function lireFile($: Dollar): Promise<EnAttente[]> {
+  return ((await $.store.get('file')) as EnAttente[] | undefined) ?? []
+}
+
+// Écrit la ligne ; sinon la garde dans le store pour la prochaine session, et prévient une fois.
+export function ecrireOuFile($: Dollar, cle: string, ligne: string): Promise<void> {
+  return enSerie(async () => {
+    const date = aujourdhui()
+    if (await ecrireLigne(fsDe($), proc.vault, cle, ligne, date)) return
+    await $.store.set('file', [...(await lireFile($)), { cle, ligne, date }])
+    if (!proc.aPrevenu) {
+      proc.aPrevenu = true
+      $.ui.toast('Journal Équipe : écriture impossible, nouvel essai à la prochaine session')
+    }
+  })
+}
+
+export function rejouer($: Dollar): Promise<void> {
+  return enSerie(async () => {
+    const file = await lireFile($)
+    if (file.length > 0) await $.store.set('file', await rejouerFile(fsDe($), proc.vault, file))
+  })
+}
+
+// Ligne de session de `cle` s'il s'est passé quelque chose depuis le réveil (au moins un message).
+export async function journaliserSession($: Dollar, cle: string, passationVers?: string): Promise<void> {
+  const d = await read($, depuisReveil)
+  if (d.premierMessage === null) return
+  const ligne = ligneSession({ date: aujourdhui(), projet: proc.projet, fait: d.fait ?? tronquer(d.premierMessage, 100), livrables: d.prs, passationVers })
+  await ecrireOuFile($, cle, ligne)
+}
+
+export async function majStatut($: Dollar): Promise<void> {
+  const cle = await read($, titulaire)
+  const c = await read($, combo)
+  const nomCombo = c ? COMBINAISONS.find((x) => x.id === c.id)?.nom : undefined
+  const nom = cle !== null ? employe(cle)?.nom : c ? 'À toi' : undefined
+  $.ui.status(nom === undefined ? undefined : `◆ ${nom}${nomCombo ? ` · ${nomCombo}` : ''}`)
+}
+
+export async function rafraichir($: Dollar): Promise<void> {
+  await update($, rev, (n) => n + 1)
+}
+
+// Change de titulaire (ou le libère avec null) : seule voie, appelée par un clic ou par `@nom`.
+export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Combo | null = null): Promise<void> {
+  const ancien = await read($, titulaire)
+  const ancienneCombo = await read($, combo)
+  if (ancien === cle && ancienneCombo?.id === nouvelleCombo?.id && ancienneCombo?.index === nouvelleCombo?.index) return
+  if (ancien !== null && ancien !== cle) await journaliserSession($, ancien, cle !== null ? employe(cle)?.nom : undefined)
+  await update($, titulaire, () => cle)
+  await update($, combo, () => nouvelleCombo)
+  await update($, depuisReveil, () => VIDE)
+  await update($, suggestion, () => null)
+  await update($, passage, () => false)
+  await update($, autorisationPublication, () => false)
+  await update($, contextePending, () => cle !== null)
+  const sid = await $.session.id()
+  const titulaires = ((await $.store.get('titulaires')) as Record<string, { cle: string; t: number }> | undefined) ?? {}
+  if (cle !== null) titulaires[sid] = { cle, t: Date.now() }
+  else delete titulaires[sid]
+  await $.store.set('titulaires', titulaires)
+  await majStatut($)
+  await rafraichir($)
+}
+
+// Restaure le titulaire d'une session reprise ; purge les entrées de plus de 30 jours.
+export async function restaurer($: Dollar): Promise<void> {
+  const sid = await $.session.id()
+  const titulaires = ((await $.store.get('titulaires')) as Record<string, { cle: string; t: number }> | undefined) ?? {}
+  const valides = Object.fromEntries(Object.entries(titulaires).filter(([, v]) => Date.now() - v.t < JOURS_30))
+  if (Object.keys(valides).length !== Object.keys(titulaires).length) await $.store.set('titulaires', valides)
+  const t = valides[sid]
+  if (t && employe(t.cle)) await update($, titulaire, () => t.cle)
+  await majStatut($)
+}
+
+export const maillon = (c: Combo): string | null => {
+  const m = COMBINAISONS.find((x) => x.id === c.id)?.maillons[c.index]
+  return m === undefined || m === 'toi' ? null : m
+}
+
+export async function demarrerCombo($: Dollar, id: string): Promise<void> {
+  const c = COMBINAISONS.find((x) => x.id === id)
+  if (c) await reveiller($, maillon({ id, index: 0 }), { id, index: 0 })
+}
+
+// Avance d'un maillon ; après le dernier, la combinaison se termine et le titulaire est libéré.
+export async function passer($: Dollar): Promise<void> {
+  const c = await read($, combo)
+  if (!c) return
+  const suivant = { id: c.id, index: c.index + 1 }
+  const fini = suivant.index >= (COMBINAISONS.find((x) => x.id === c.id)?.maillons.length ?? 0)
+  await reveiller($, fini ? null : maillon(suivant), fini ? null : suivant)
+}

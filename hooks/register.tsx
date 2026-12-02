@@ -1,3 +1,184 @@
+import type { Combo } from '../types'
+import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
+import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
+import { VIDE } from '../src/etat'
+import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
+import { ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
+import { construireSection } from '../src/reveil'
+import { estPassage, suggerer } from '../src/suggestion'
+import { lireFiche } from '../src/vault'
+import { PANNEAU, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, proc, rejouer, restaurer, reveiller, tronquer } from './actions'
+import type { Dollar } from './actions'
 
-export const register: Register = () => {}
+// Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
+const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
+const combo = atom({ plugin: 'equipe-ia', key: 'combo' } as const, null as Combo | null, { shape: 'combo-1' })
+const ignores = atom({ plugin: 'equipe-ia', key: 'ignores' } as const, [] as string[], { shape: 'ignores-1' })
+const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
+const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
+const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
+const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
+const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
+const panneauOuvert = atom({ plugin: 'equipe-ia', key: 'panneauOuvert' } as const, false)
+
+function log($: Dollar, nom: string, err: unknown): void {
+  try {
+    $.ui.log(`equipe-ia: ${nom} ${String(err)}`, { to: 'debug' })
+  } catch {
+    // moteur déjà arrêté : rien à faire
+  }
+}
+
+// Section de réveil du titulaire courant, relue dans la note à chaque appel (pas de cache).
+async function sectionCourante($: Dollar): Promise<string | null> {
+  const cle = await read($, titulaire)
+  if (cle === null) return null
+  return construireSection(await lireFiche(fsDe($), proc.vault, cle), (await read($, combo)) ?? undefined)
+}
+
+export const register: Register = (on, options) => {
+  on('session.start', async ($, e, next) => {
+    try {
+      const home = (await $.env.get('HOME')) ?? ''
+      const vault = String(options.vault ?? '~/Documents/Obsidian Vault')
+      proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
+      proc.aPrevenu = false
+      proc.projet = nomProjet(e.cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
+      await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
+      await rejouer($)
+      await restaurer($)
+    } catch (err) {
+      log($, 'session.start', err)
+    }
+    return next(e)
+  })
+
+  on('command.run', { command: 'equipe' }, async ($) => {
+    try {
+      if (await read($, panneauOuvert)) {
+        await $.ui.close({ id: PANNEAU })
+        await update($, panneauOuvert, () => false)
+        return { text: 'Panneau Équipe fermé.' }
+      }
+      await $.ui.open({ id: PANNEAU, title: 'Équipe' })
+      await update($, panneauOuvert, () => true)
+      return { text: 'Panneau Équipe ouvert.' }
+    } catch (err) {
+      log($, 'command.run equipe', err)
+      return { text: 'Échec de /equipe, voir le journal de debug.' }
+    }
+  })
+
+  // Fermé par la personne (Échap) ou par le mod : l'état suit, le prochain /equipe rouvre.
+  on('ui.close', async ($, e, next) => {
+    if (e.id === PANNEAU) await update($, panneauOuvert, () => false).catch(() => undefined)
+    return next(e)
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    try {
+      if (e.command !== undefined || e.isMeta !== undefined || (e.origin?.kind !== 'composer' && e.origin?.kind !== 'bridge')) return next(e)
+      let texte = e.text
+      const a = lireArobase(texte)
+      if (a) {
+        await reveiller($, a.cle)
+        if (a.reste === '') return { drop: `${employe(a.cle)?.nom ?? a.cle} réveillé : écris la suite de ta demande.` }
+        texte = a.reste
+      }
+      if (estAccordPublication(texte)) await update($, autorisationPublication, () => true)
+      const cle = await read($, titulaire)
+      if (cle !== null) await update($, depuisReveil, (d) => (d.premierMessage === null ? { ...d, premierMessage: tronquer(texte, 100) } : d))
+      // Jamais de changement de titulaire ici : seulement une proposition que la bande affiche.
+      if ((await read($, combo)) !== null && estPassage(texte)) {
+        await update($, passage, () => true)
+      } else {
+        const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fsDe($), proc.vault, x.cle)))
+        const dejaIgnores = await read($, ignores)
+        await update($, suggestion, () => suggerer(texte, fiches, dejaIgnores, cle))
+      }
+      let context = e.context
+      if (await read($, contextePending)) {
+        // prompt.compose ne se rejoue qu'à une nouvelle conversation : le réveil au milieu d'une session passe par ici.
+        const section = await sectionCourante($)
+        if (section !== null) context = [...(e.context ?? []), section]
+        await update($, contextePending, () => false)
+      }
+      return next({ ...e, text: texte, context })
+    } catch (err) {
+      log($, 'prompt.submit', err)
+      return next(e)
+    }
+  })
+
+  on('prompt.compose', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const section = await sectionCourante($)
+      if (section !== null) return { sections: [...r.sections, { id: 'equipe-ia:reveil', text: section, scope: 'session' as const }] }
+    } catch (err) {
+      log($, 'prompt.compose', err)
+    }
+    return r
+  })
+
+  on('tool.call', async ($, e, next) => {
+    let sortant = e
+    try {
+      const emp = employe(await read($, titulaire))
+      const outil: string = e.tool
+      if (emp) {
+        const autorisee = await read($, autorisationPublication)
+        const d = decider({ liberte: emp.liberte, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, autorisationPublication: autorisee })
+        if (d.refuser !== undefined) return { deny: d.refuser }
+        if (d.avertir !== undefined) $.ui.toast(d.avertir)
+        if (autorisee && estPublication(outil)) await update($, autorisationPublication, () => false)
+        if (e.tool === 'Bash') {
+          const commande = ajouterTrailer(e.command, emp.nom)
+          if (commande !== null) sortant = { ...e, command: commande }
+        }
+      }
+      if (e.tool === 'Agent') {
+        const cible = employePourAgent(e.subagent_type ?? '')
+        if (cible !== null)
+          await ecrireOuFile($, cible, ligneDelegation({ date: aujourdhui(), projet: proc.projet, par: emp?.nom ?? 'Antoine', description: e.description }))
+      }
+    } catch (err) {
+      log($, 'tool.call', err)
+    }
+    const ran = await next(sortant)
+    try {
+      if (e.tool === 'Bash' && /\bgh\s+pr\s+create\b/.test(e.command) && ran.deny === undefined && ran.isError !== true) {
+        const sortie = (ran.result as { stdout?: string } | undefined)?.stdout ?? ran.text ?? ''
+        const url = extrairePr(sortie)
+        if (url !== null) await update($, depuisReveil, (d) => ({ ...d, prs: [...d.prs, url] }))
+      }
+    } catch (err) {
+      log($, 'tool.call/pr', err)
+    }
+    return ran
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte.
+    if (e.agentId === undefined) {
+      try {
+        const fait = (await read($, titulaire)) !== null ? extraireFait(e.answer) : null
+        if (fait !== null) await update($, depuisReveil, (d) => ({ ...d, fait }))
+      } catch (err) {
+        log($, 'turn.complete', err)
+      }
+    }
+    return next(e)
+  })
+
+  on('session.end', async ($, e, next) => {
+    try {
+      const cle = await read($, titulaire)
+      if (cle !== null) await journaliserSession($, cle)
+    } catch (err) {
+      log($, 'session.end', err)
+    }
+    return next(e)
+  })
+}
