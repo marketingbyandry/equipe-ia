@@ -122,6 +122,9 @@ export const register: Register = (on, options) => {
 
   on('tool.call', async ($, e, next) => {
     let sortant = e
+    let cible: string | null = null
+    let description = ''
+    let par = 'Antoine'
     try {
       const emp = employe(await read($, titulaire))
       const effective = ((await read($, libertePosee)) ?? emp?.liberte ?? null) as Liberte | null
@@ -143,14 +146,20 @@ export const register: Register = (on, options) => {
         }
       }
       if (e.tool === 'Agent') {
-        const cible = employePourAgent(e.subagent_type ?? '')
-        if (cible !== null)
-          await ecrireOuFile($, cible, ligneDelegation({ date: aujourdhui(), projet: proc.projet, par: emp?.nom ?? 'Antoine', description: e.description }))
+        cible = employePourAgent(e.subagent_type ?? '')
+        description = e.description
+        par = emp?.nom ?? 'Antoine'
       }
     } catch (err) {
       log($, 'tool.call', err)
     }
     const ran = await next(sortant)
+    try {
+      // Journalisée seulement si l'appel n'a pas été refusé.
+      if (cible !== null && ran.deny === undefined) await ecrireOuFile($, cible, ligneDelegation({ date: aujourdhui(), projet: proc.projet, par, description }))
+    } catch (err) {
+      log($, 'tool.call/delegation', err)
+    }
     try {
       if (e.tool === 'Bash' && /\bgh\s+pr\s+create\b/.test(e.command) && ran.deny === undefined && ran.isError !== true) {
         const sortie = (ran.result as { stdout?: string } | undefined)?.stdout ?? ran.text ?? ''

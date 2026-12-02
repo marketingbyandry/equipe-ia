@@ -23,6 +23,8 @@ export type Moteur = {
   versions: Map<string, number>
   // Appelé juste avant chaque écriture : simule un autre écrivain qui passe entre la lecture et l'écriture.
   avant?: (cible: string) => void
+  // Le moteur refuse les appels d'outil (hors le mod) : une délégation refusée ne doit rien journaliser.
+  refus?: boolean
 }
 
 // Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
@@ -97,6 +99,7 @@ export function brancher(on: any): Moteur {
   on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'shared' }] }))
   on('tool.call', (_: any, e: any) => {
     m.appels.push(e)
+    if (m.refus) return { deny: 'refusé' }
     return { result: { stdout: e.command?.includes('gh pr create') ? 'https://github.com/marketingbyandry/equipe-ia/pull/7\n' : '' } }
   })
   on('turn.complete', () => ({ text: '' }))

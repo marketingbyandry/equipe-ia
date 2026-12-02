@@ -162,7 +162,8 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
   const ancien = await read($, titulaire)
   const ancienneCombo = await read($, combo)
   if (ancien === cle && ancienneCombo?.id === nouvelleCombo?.id && ancienneCombo?.index === nouvelleCombo?.index) return
-  if (ancien !== null && ancien !== cle) await journaliserSession($, ancien, cle !== null ? employe(cle)?.nom : undefined)
+  // Même titulaire (nouvelle combinaison) : la ligne s'écrit aussi, avant la remise à zéro de depuisReveil.
+  if (ancien !== null) await journaliserSession($, ancien, cle !== null && cle !== ancien ? employe(cle)?.nom : cle === null && nouvelleCombo !== null ? 'Toi' : undefined)
   await update($, titulaire, () => cle)
   await update($, combo, () => nouvelleCombo)
   await update($, depuisReveil, () => VIDE)

@@ -186,3 +186,29 @@ test('aujourd hui : ancienneté d une intervention du jour', async ($, on) => {
   expect((await textes(ui)).join('\n')).toContain("aujourd'hui")
   await ui.unmount()
 })
+
+test('combinaison lancée avec le titulaire déjà premier maillon : sa ligne est journalisée avant la remise à zéro', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await dire($, '@chef prépare lundi')
+  const ui = await monter($, 'desktop')
+  await ui.press({ key: 'onglet-combinaisons' })
+  await ui.press({ key: 'combo-1' })
+  const n = m.disque[note("Chef d'orchestre")]!
+  expect(n).toContain('prépare lundi')
+  expect(n).toContain('interventions: 1')
+  await ui.unmount()
+})
+
+test('passage vers « Toi » : « passation → Toi » en fin de ligne', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  const ui = await monter($, 'desktop')
+  await ui.press({ key: 'onglet-combinaisons' })
+  await ui.press({ key: 'combo-5' })
+  await dire($, 'analyse le marché')
+  await ui.press({ key: 'passer' })
+  const ligne = m.disque[note('Conseiller')]!.split('\n').find((l) => l.startsWith('- 20'))!
+  expect(ligne.endsWith(' · passation → Toi')).toBe(true)
+  await ui.unmount()
+})

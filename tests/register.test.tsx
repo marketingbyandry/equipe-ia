@@ -315,3 +315,12 @@ test('deux publications en parallèle après « ok publie » : une seule passe',
   const r = await Promise.all([post(), post()])
   expect(r.filter((x: any) => x.deny === undefined)).toHaveLength(1)
 })
+
+test('délégation refusée par le moteur : rien dans le journal', async ($, on) => {
+  const m = brancher(on)
+  m.refus = true
+  await demarrer($)
+  const r = await $.tool.call({ tool: 'Agent', subagent_type: 'dev-builder', description: 'Corriger', prompt: 'x' })
+  expect(r.deny).toBeDefined()
+  expect(m.disque[note('Builder')]).toBe(fiche(EMPLOYES.find((e) => e.cle === 'builder')!))
+})

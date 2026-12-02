@@ -88,3 +88,11 @@ test('plusStricte : lecture-seule > demande-d-abord > autonome', () => {
   expect(plusStricte('autonome', 'autonome')).toBe('autonome')
   expect(plusStricte('demande-d-abord', 'lecture-seule')).toBe('lecture-seule')
 })
+
+test('git push avec options avant push : refusé (Veilleur) / signalé (Maintenance)', () => {
+  for (const c of ['git -C /x push origin y', 'git -c user.name=a push', 'git --no-pager push'])
+    expect(decider({ ...veilleur, outil: 'Bash', commande: c, autorisationPublication: false }).refuser).toBeDefined()
+  const m = { liberte: 'autonome', cle: 'maintenance' } as const
+  expect(decider({ ...m, outil: 'Bash', commande: 'git -C /x push --force', autorisationPublication: false }).avertir).toBeDefined()
+  expect(decider({ ...veilleur, outil: 'Bash', commande: 'git commit -m "push notes"', autorisationPublication: false })).toEqual({})
+})
