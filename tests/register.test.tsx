@@ -324,3 +324,12 @@ test('délégation refusée par le moteur : rien dans le journal', async ($, on)
   expect(r.deny).toBeDefined()
   expect(m.disque[note('Builder')]).toBe(fiche(EMPLOYES.find((e) => e.cle === 'builder')!))
 })
+
+test('prompt venu du SDK (claude -p) : @nom réveille aussi ; une notification de tâche, non', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await $.prompt.submit({ text: '@plume go', origin: { kind: 'task-notification' }, wait: false })
+  expect(m.statuts.at(-1)).toBeUndefined()
+  await $.prompt.submit({ text: '@plume go', origin: { kind: 'sdk' }, wait: false })
+  expect(m.statuts.at(-1)).toBe('◆ Plume')
+})

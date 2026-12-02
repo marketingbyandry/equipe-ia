@@ -76,7 +76,7 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     try {
-      if (e.command !== undefined || e.isMeta !== undefined || (e.origin?.kind !== 'composer' && e.origin?.kind !== 'bridge')) return next(e)
+      if (e.command !== undefined || e.isMeta !== undefined || !['composer', 'bridge', 'sdk'].includes(e.origin?.kind ?? '')) return next(e)
       let texte = e.text
       const a = lireArobase(texte)
       if (a) {
