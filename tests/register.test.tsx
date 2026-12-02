@@ -249,3 +249,37 @@ test('/clear : la ligne est écrite et le titulaire est libéré', async ($, on)
   expect(m.statuts.at(-1)).toBeUndefined()
   expect((await composer($)).some((s) => s.id === 'equipe-ia:reveil')).toBe(false)
 })
+
+test('file du store : deux échecs simultanés ne se perdent pas (écriture conditionnelle)', async ($, on) => {
+  const m = brancher(on)
+  m.echecs.add('Builder.md')
+  await demarrer($)
+  let fait = false
+  m.avant = (cible) => {
+    if (cible === 'store:file' && !fait) {
+      fait = true
+      // Une autre session ajoute son entrée entre notre lecture et notre écriture.
+      m.store.set('file', [{ cle: 'plume', ligne: '- autre', date: '2026-12-02' }])
+      m.versions.set('store:file', 9)
+    }
+  }
+  await dire($, '@builder corrige')
+  await fin($)
+  expect((m.store.get('file') as any[]).map((x) => x.cle).sort()).toEqual(['builder', 'plume'])
+})
+
+test('rejeu : une session qui a déjà vidé la file ne la rejoue pas une seconde fois', async ($, on) => {
+  const m = brancher(on)
+  m.store.set('file', [{ cle: 'plume', ligne: '- 2026-12-02 · p · rejouee', date: '2026-12-02' }])
+  m.avant = (cible) => {
+    if (cible === 'store:file') {
+      // Une autre session a déjà pris la file et l'a rejouée.
+      m.store.set('file', [])
+      m.versions.set('store:file', 9)
+      m.avant = undefined
+    }
+  }
+  await demarrer($)
+  expect(m.disque[note('Plume')]).not.toContain('rejouee')
+  expect(m.store.get('file')).toEqual([])
+})

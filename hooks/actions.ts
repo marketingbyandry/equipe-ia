@@ -81,8 +81,16 @@ const enSerie = <T>(tache: () => Promise<T>): Promise<T> => {
   return suite
 }
 
-export async function lireFile($: Dollar): Promise<EnAttente[]> {
-  return ((await $.store.get('file')) as EnAttente[] | undefined) ?? []
+type EnAttentes = EnAttente[]
+
+// Lecture-modification-écriture conditionnelle de la file du store (une autre session peut passer entre les deux) ; rend l'ancienne valeur.
+async function modifierFile($: Dollar, changer: (file: EnAttentes) => EnAttentes): Promise<EnAttentes> {
+  for (let essai = 0; essai < 5; essai++) {
+    const lu = await $.store.get('file', { isVersioned: true })
+    const avant = (lu.value as EnAttentes | undefined) ?? []
+    if ((await $.store.set('file', changer(avant), { ifVersion: lu.version })).isSet) return avant
+  }
+  throw new Error('file du journal : conflits répétés')
 }
 
 // Écrit la ligne ; sinon la garde dans le store pour la prochaine session, et prévient une fois.
@@ -90,7 +98,7 @@ export function ecrireOuFile($: Dollar, cle: string, ligne: string): Promise<voi
   return enSerie(async () => {
     const date = aujourdhui()
     if (await ecrireLigne(fsDe($), proc.vault, cle, ligne, date)) return
-    await $.store.set('file', [...(await lireFile($)), { cle, ligne, date }])
+    await modifierFile($, (f) => [...f, { cle, ligne, date }])
     if (!proc.aPrevenu) {
       proc.aPrevenu = true
       $.ui.toast('Journal Équipe : écriture impossible, nouvel essai à la prochaine session')
@@ -98,10 +106,13 @@ export function ecrireOuFile($: Dollar, cle: string, ligne: string): Promise<voi
   })
 }
 
+// On prend la file (on la vide) avant de la rejouer : deux sessions qui démarrent ensemble ne rejouent pas deux fois.
 export function rejouer($: Dollar): Promise<void> {
   return enSerie(async () => {
-    const file = await lireFile($)
-    if (file.length > 0) await $.store.set('file', await rejouerFile(fsDe($), proc.vault, file))
+    const prises = await modifierFile($, () => [])
+    if (prises.length === 0) return
+    const reste = await rejouerFile(fsDe($), proc.vault, prises)
+    if (reste.length > 0) await modifierFile($, (f) => [...f, ...reste])
   })
 }
 
