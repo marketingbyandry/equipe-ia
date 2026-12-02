@@ -4,11 +4,11 @@ import type { Fiche } from './fiche'
 export const MAX_SECTION = 6000
 const LIGNES_JOURNAL = 5
 
-const nomDe = (cle: string) => (cle === 'toi' ? 'Toi' : (EMPLOYES.find((e) => e.cle === cle)?.nom ?? cle))
+export const nomDe = (cle: string) => (cle === 'toi' ? 'Toi' : (EMPLOYES.find((e) => e.cle === cle)?.nom ?? cle))
 
 const tronquer = (s: string, max: number) => (s.length <= max ? s : max > 1 ? s.slice(0, max - 1) + '…' : '')
 
-function chaine(combo: { id: string; index: number }): string {
+export function chaine(combo: { id: string; index: number }): string {
   const c = COMBINAISONS.find((x) => x.id === combo.id)
   if (!c) return ''
   const maillons = c.maillons.map((m, i) => (i === combo.index ? `[${nomDe(m)}] (maillon courant)` : nomDe(m)))

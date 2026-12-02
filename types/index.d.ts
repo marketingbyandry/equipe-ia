@@ -19,6 +19,8 @@ declare module 'claude-code' {
       // La section de réveil n'a pas encore été montrée au modèle dans cette conversation.
       contextePending: boolean
       panneauOuvert: boolean
+      // Onglet du panneau : 'employes' ou 'combinaisons'.
+      onglet: string
       // Compteur incrémenté après chaque action du panneau : il force le nouveau rendu.
       rev: number
     }

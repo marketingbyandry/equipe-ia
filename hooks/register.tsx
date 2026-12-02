@@ -10,6 +10,7 @@ import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { PANNEAU, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, proc, rejouer, restaurer, reveiller, tronquer } from './actions'
 import type { Dollar } from './actions'
+import { enregistrerPanneau } from './panneau'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
@@ -38,6 +39,8 @@ async function sectionCourante($: Dollar): Promise<string | null> {
 }
 
 export const register: Register = (on, options) => {
+  enregistrerPanneau(on)
+
   on('session.start', async ($, e, next) => {
     try {
       const home = (await $.env.get('HOME')) ?? ''
