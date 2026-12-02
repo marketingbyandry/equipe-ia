@@ -102,7 +102,7 @@ export const register: Register = (on, options) => {
       }
       let context = e.context
       if (await read($, contextePending)) {
-        // prompt.compose ne se rejoue qu'à une nouvelle conversation : le réveil au milieu d'une session passe par ici.
+        // Le réveil au milieu d'une conversation doit être vu tout de suite : la section est jointe à ce message (prompt.compose la porte ensuite).
         const section = await sectionCourante($)
         if (section !== null) context = [...(e.context ?? []), section]
         await update($, contextePending, () => false)
@@ -178,7 +178,12 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     try {
       const cle = await read($, titulaire)
-      if (cle !== null) await journaliserSession($, cle)
+      if (cle !== null) {
+        await journaliserSession($, cle)
+        // Un /clear ou une reprise ne relance pas session.start : sans remise à zéro, la même ligne serait réécrite.
+        await update($, depuisReveil, () => VIDE)
+        if (e.reason === 'clear') await reveiller($, null)
+      }
     } catch (err) {
       log($, 'session.end', err)
     }

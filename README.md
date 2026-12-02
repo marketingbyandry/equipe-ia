@@ -26,7 +26,7 @@ Première fois : `npx tsx scripts/creer-fiches.ts` crée les 10 notes depuis `Ag
 
 ## Limites (v1)
 
-- Au milieu d'une conversation, la section de réveil est jointe au premier message qui suit le réveil (le prompt système ne se recompose qu'à une nouvelle conversation ou un compactage, où elle revient d'elle-même).
+- Au milieu d'une conversation, la section de réveil est jointe au premier message qui suit le réveil ; elle est aussi ajoutée au prompt système à chaque composition, relue dans la note (une nouvelle ligne de journal du titulaire peut donc modifier ce prompt).
 - Un commit composé (`&&`, `;`, heredoc…) ne reçoit pas le trailer : la consigne injectée demande au modèle de l'ajouter.
 - Jarvis est affiché en lecture seule (nombre de restes ouverts). Le Chef d'orchestre et Jarvis ne proposent pas encore de réveil (v1.1).
 - Spec et plan : `docs/superpowers/`.

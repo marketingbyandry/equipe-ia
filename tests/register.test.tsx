@@ -228,3 +228,24 @@ test('/equipe ouvre puis ferme le panneau', async ($, on) => {
   await cmd()
   expect(m.ouverts).toEqual(['equipe', 'equipe'])
 })
+
+test('session.end deux fois (clear, reprise) : une seule ligne, un seul +1', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await dire($, '@plume écris')
+  await fin($)
+  await fin($)
+  const n = m.disque[note('Plume')]!
+  expect(n.split('\n').filter((l) => l.startsWith('- 20'))).toHaveLength(1)
+  expect(n).toContain('interventions: 1')
+})
+
+test('/clear : la ligne est écrite et le titulaire est libéré', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await dire($, '@plume écris')
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+  expect(m.disque[note('Plume')]).toContain('interventions: 1')
+  expect(m.statuts.at(-1)).toBeUndefined()
+  expect((await composer($)).some((s) => s.id === 'equipe-ia:reveil')).toBe(false)
+})
