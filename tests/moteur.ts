@@ -1,0 +1,117 @@
+import { EMPLOYES } from '../src/equipe'
+
+export const HOME = '/Users/andry'
+export const EQ = HOME + '/Documents/Obsidian Vault/Agents HQ/Équipe'
+export const note = (nom: string) => `${EQ}/${nom}.md`
+export const origin = { kind: 'composer' } as const
+export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())
+
+export const fiche = (e: (typeof EMPLOYES)[number]) =>
+  `---\ntype: employe\nnom: ${e.nom}\ncle: ${e.cle}\nliberte: ${e.liberte}\nmots_cles: [${e.motsCles.join(', ')}]\noutils: [outil-${e.cle}]\ninterventions: 0\nderniere: ""\n---\n\n# ${e.nom}\n\n## Fiche\nFiche de ${e.nom}.\n\n## Règles apprises\n\n## Journal\n<!-- equipe:journal -->\n`
+
+export type Moteur = {
+  disque: Record<string, string>
+  store: Map<string, unknown>
+  statuts: (string | undefined)[]
+  toasts: string[]
+  appels: any[]
+  prompts: any[]
+  echecs: Set<string>
+  ouverts: string[]
+  fermes: string[]
+  // Versions des fichiers et des clés du store (absent : 1 si présent, 0 sinon), comme `ifVersion` les lit.
+  versions: Map<string, number>
+  // Appelé juste avant chaque écriture : simule un autre écrivain qui passe entre la lecture et l'écriture.
+  avant?: (cible: string) => void
+  // Le moteur refuse les appels d'outil (hors le mod) : une délégation refusée ne doit rien journaliser.
+  refus?: boolean
+}
+
+// Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
+export function brancher(on: any): Moteur {
+  const m: Moteur = { disque: {}, store: new Map(), statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map() }
+  for (const e of EMPLOYES) m.disque[note(e.nom)] = fiche(e)
+  on('fs.exists', (_: any, e: any) => ({ value: e.path in m.disque }))
+  on('fs.read', (_: any, e: any) => {
+    if (e.path in m.disque) return { value: m.disque[e.path] }
+    throw new Error('ENOENT ' + e.path)
+  })
+  const version = (k: string) => (k in m.disque ? (m.versions.get(k) ?? 1) : 0)
+  on('fs.stat', (_: any, e: any) => {
+    if (!(e.path in m.disque)) throw new Error('ENOENT ' + e.path)
+    return { value: { kind: 'file', size: m.disque[e.path]!.length, mtimeMs: 0, isLink: false, version: version(e.path) } }
+  })
+  on('fs.write', (_: any, e: any) => {
+    m.avant?.(e.path)
+    if ([...m.echecs].some((x) => e.path.includes(x))) throw new Error('EACCES')
+    if (e.ifVersion !== undefined && version(e.path) !== e.ifVersion) return { value: { isSet: false, version: version(e.path) } }
+    const v = version(e.path) + 1
+    m.disque[e.path] = e.text
+    m.versions.set(e.path, v)
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: v } }
+  })
+  // Entrées directes d'un dossier : fichiers et sous-dossiers (premier segment du chemin restant).
+  on('fs.list', (_: any, e: any) => {
+    const noms = new Map<string, string>()
+    for (const k of Object.keys(m.disque)) {
+      if (!k.startsWith(e.path + '/')) continue
+      const [premier, ...suite] = k.slice(e.path.length + 1).split('/')
+      noms.set(premier!, suite.length > 0 ? 'dir' : 'file')
+    }
+    return { value: [...noms].map(([name, kind]) => ({ name, kind, size: 0, mtimeMs: 0, isLink: false })) }
+  })
+  const versionStore = (k: string) => (m.store.has(k) ? (m.versions.get('store:' + k) ?? 1) : 0)
+  on('store.get', (_: any, e: any) => ({ value: m.store.get(e.key), version: versionStore(e.key) }))
+  on('store.set', (_: any, e: any) => {
+    m.avant?.('store:' + e.key)
+    if (e.ifVersion !== undefined && versionStore(e.key) !== e.ifVersion) return { value: { isSet: false, version: versionStore(e.key) } }
+    const v = versionStore(e.key) + 1
+    m.store.set(e.key, structuredClone(e.value))
+    m.versions.set('store:' + e.key, v)
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: v } }
+  })
+  on('ui.status', (_: any, e: any) => {
+    m.statuts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.toast', (_: any, e: any) => {
+    m.toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.log', () => ({ value: undefined }))
+  on('ui.open', (_: any, e: any) => {
+    m.ouverts.push(e.id)
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', (_: any, e: any) => {
+    m.fermes.push(e.id)
+    return { value: undefined }
+  })
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? HOME : undefined }))
+  on('session.id', () => ({ value: 's1' }))
+  on('session.repo', () => ({ value: { root: '/p/equipe-ia', remote: 'git@github.com:marketingbyandry/equipe-ia.git', internal: false, name: null } }))
+  on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  on('prompt.submit', (_: any, e: any) => {
+    m.prompts.push(e)
+    return { text: e.text, context: e.context }
+  })
+  on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'shared' }] }))
+  on('tool.call', (_: any, e: any) => {
+    m.appels.push(e)
+    if (m.refus) return { deny: 'refusé' }
+    return { result: { stdout: e.command?.includes('gh pr create') ? 'https://github.com/marketingbyandry/equipe-ia/pull/7\n' : '' } }
+  })
+  on('turn.complete', () => ({ text: '' }))
+  on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
+  return m
+}
+
+export const demarrer = ($: any) => $.session.start({ cwd: '/p/equipe-ia', surface: 'terminal', isInteractive: true })
+export const dire = ($: any, text: string) => $.prompt.submit({ text, origin, wait: false })
+export const fin = ($: any) => $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })
+export const reponse = ($: any, answer: string) => $.turn.complete({ answer, durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })
+export const composer = async ($: any) => (await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] })).sections as { id: string; text: string }[]
+export const bash = ($: any, command: string) => $.tool.call({ tool: 'Bash', command })
+export const derniereCommande = (m: Moteur) => m.appels.at(-1).command as string
+

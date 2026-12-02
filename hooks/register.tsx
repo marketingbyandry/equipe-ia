@@ -1,0 +1,212 @@
+import type { Combo } from '../types'
+import { atom, read, update } from 'claude-code'
+import type { Register } from 'claude-code'
+import type { Liberte } from '../src/fiche'
+import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
+import { VIDE } from '../src/etat'
+import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
+import { ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
+import { estPassage, suggerer } from '../src/suggestion'
+import { lireFiche } from '../src/vault'
+import { PANNEAU, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, proc, rejouer, restaurer, reveiller, tronquer } from './actions'
+import type { Dollar } from './actions'
+import { enregistrerPanneau } from './panneau'
+
+// Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
+const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
+const combo = atom({ plugin: 'equipe-ia', key: 'combo' } as const, null as Combo | null, { shape: 'combo-1' })
+const ignores = atom({ plugin: 'equipe-ia', key: 'ignores' } as const, [] as string[], { shape: 'ignores-1' })
+const sectionFigee = atom({ plugin: 'equipe-ia', key: 'section' } as const, null)
+const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
+const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
+const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
+const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
+const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
+const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
+const panneauOuvert = atom({ plugin: 'equipe-ia', key: 'panneauOuvert' } as const, false)
+
+function log($: Dollar, nom: string, err: unknown): void {
+  try {
+    $.ui.log(`equipe-ia: ${nom} ${String(err)}`, { to: 'debug' })
+  } catch {
+    // moteur déjà arrêté : rien à faire
+  }
+}
+
+export const register: Register = (on, options) => {
+  enregistrerPanneau(on)
+
+  on('session.start', async ($, e, next) => {
+    try {
+      const home = (await $.env.get('HOME')) ?? ''
+      const vault = String(options.vault ?? '~/Documents/Obsidian Vault')
+      proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
+      proc.aPrevenu = false
+      proc.projet = nomProjet(e.cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
+      await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
+      await rejouer($)
+      await restaurer($)
+    } catch (err) {
+      log($, 'session.start', err)
+    }
+    return next(e)
+  })
+
+  on('command.run', { command: 'equipe' }, async ($) => {
+    try {
+      if (await read($, panneauOuvert)) {
+        await $.ui.close({ id: PANNEAU })
+        await update($, panneauOuvert, () => false)
+        return { text: 'Panneau Équipe fermé.' }
+      }
+      await $.ui.open({ id: PANNEAU, title: 'Équipe' })
+      await update($, panneauOuvert, () => true)
+      return { text: 'Panneau Équipe ouvert.' }
+    } catch (err) {
+      log($, 'command.run equipe', err)
+      return { text: 'Échec de /equipe, voir le journal de debug.' }
+    }
+  })
+
+  // Fermé par la personne (Échap) ou par le mod : l'état suit, le prochain /equipe rouvre.
+  on('ui.close', async ($, e, next) => {
+    if (e.id === PANNEAU) await update($, panneauOuvert, () => false).catch(() => undefined)
+    return next(e)
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    try {
+      if (e.command !== undefined || e.isMeta !== undefined || !['composer', 'bridge', 'sdk'].includes(e.origin?.kind ?? '')) return next(e)
+      let texte = e.text
+      const a = lireArobase(texte)
+      if (a) {
+        await reveiller($, a.cle)
+        if (a.reste === '') return { drop: `${employe(a.cle)?.nom ?? a.cle} réveillé : écris la suite de ta demande.` }
+        texte = a.reste
+      }
+      if (estAccordPublication(texte)) await update($, autorisationPublication, () => true)
+      const cle = await read($, titulaire)
+      if (cle !== null) await update($, depuisReveil, (d) => (d.premierMessage === null ? { ...d, premierMessage: tronquer(texte, 100) } : d))
+      // Jamais de changement de titulaire ici : seulement une proposition que la bande affiche.
+      if ((await read($, combo)) !== null && estPassage(texte)) {
+        await update($, passage, () => true)
+      } else {
+        const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fsDe($), proc.vault, x.cle)))
+        const dejaIgnores = await read($, ignores)
+        await update($, suggestion, () => suggerer(texte, fiches, dejaIgnores, cle))
+      }
+      let context = e.context
+      if (await read($, contextePending)) {
+        // Le réveil au milieu d'une conversation doit être vu tout de suite : la section est jointe à ce message (prompt.compose la porte ensuite).
+        const section = await read($, sectionFigee)
+        if (section !== null) context = [...(e.context ?? []), section]
+        await update($, contextePending, () => false)
+      }
+      return next({ ...e, text: texte, context })
+    } catch (err) {
+      log($, 'prompt.submit', err)
+      return next(e)
+    }
+  })
+
+  on('prompt.compose', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const section = await read($, sectionFigee)
+      if (section !== null) return { sections: [...r.sections, { id: 'equipe-ia:reveil', text: section, scope: 'session' as const }] }
+    } catch (err) {
+      log($, 'prompt.compose', err)
+    }
+    return r
+  })
+
+  on('tool.call', async ($, e, next) => {
+    let sortant = e
+    let cible: string | null = null
+    let description = ''
+    let par = 'Antoine'
+    try {
+      const emp = employe(await read($, titulaire))
+      const effective = ((await read($, libertePosee)) ?? emp?.liberte ?? null) as Liberte | null
+      const outil: string = e.tool
+      if (emp) {
+        // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
+        let autorisee = false
+        if (effective === 'demande-d-abord' && estPublication(outil))
+          await update($, autorisationPublication, (v) => {
+            autorisee = v
+            return false
+          })
+        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, autorisationPublication: autorisee })
+        if (d.refuser !== undefined) return { deny: d.refuser }
+        if (d.avertir !== undefined) $.ui.toast(d.avertir)
+        if (e.tool === 'Bash') {
+          const commande = ajouterTrailer(e.command, emp.nom)
+          if (commande !== null) sortant = { ...e, command: commande }
+        }
+      }
+      if (e.tool === 'Agent') {
+        cible = employePourAgent(e.subagent_type ?? '')
+        description = e.description
+        par = emp?.nom ?? 'Antoine'
+      }
+    } catch (err) {
+      log($, 'tool.call', err)
+    }
+    const ran = await next(sortant)
+    try {
+      // Journalisée seulement si l'appel n'a pas été refusé.
+      if (cible !== null && ran.deny === undefined) await ecrireOuFile($, cible, ligneDelegation({ date: aujourdhui(), projet: proc.projet, par, description }))
+    } catch (err) {
+      log($, 'tool.call/delegation', err)
+    }
+    try {
+      if (e.tool === 'Bash' && /\bgh\s+pr\s+create\b/.test(e.command) && ran.deny === undefined && ran.isError !== true) {
+        const sortie = (ran.result as { stdout?: string } | undefined)?.stdout ?? ran.text ?? ''
+        const url = extrairePr(sortie)
+        if (url !== null) await update($, depuisReveil, (d) => ({ ...d, prs: [...d.prs, url] }))
+      }
+    } catch (err) {
+      log($, 'tool.call/pr', err)
+    }
+    return ran
+  })
+
+  // Compactage : la note est relue, la section figée suit.
+  on('session.compact', async ($, e, next) => {
+    try {
+      await figerSection($)
+    } catch (err) {
+      log($, 'session.compact', err)
+    }
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte.
+    if (e.agentId === undefined) {
+      try {
+        const fait = (await read($, titulaire)) !== null ? extraireFait(e.answer) : null
+        if (fait !== null) await update($, depuisReveil, (d) => ({ ...d, fait }))
+      } catch (err) {
+        log($, 'turn.complete', err)
+      }
+    }
+    return next(e)
+  })
+
+  on('session.end', async ($, e, next) => {
+    try {
+      const cle = await read($, titulaire)
+      if (cle !== null) {
+        await journaliserSession($, cle)
+        // Un /clear ou une reprise ne relance pas session.start : sans remise à zéro, la même ligne serait réécrite.
+        await update($, depuisReveil, () => VIDE)
+        if (e.reason === 'clear') await reveiller($, null)
+      }
+    } catch (err) {
+      log($, 'session.end', err)
+    }
+    return next(e)
+  })
+}

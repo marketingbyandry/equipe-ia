@@ -1,0 +1,14 @@
+{
+  "name": "equipe-ia",
+  "version": "0.1.0",
+  "description": "Équipe IA : employés IA spécialisés, réveil par clic ou @nom, journal dans Obsidian",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "vault": {
+      "type": "string",
+      "title": "Vault Obsidian",
+      "description": "Chemin du vault Obsidian (~ accepté)",
+      "default": "~/Documents/Obsidian Vault"
+    }
+  }
+}
