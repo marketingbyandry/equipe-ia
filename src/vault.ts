@@ -6,6 +6,10 @@ export interface Fs {
   read(p: string): Promise<string | null>
   write(p: string, s: string): Promise<boolean>
   list(dir: string): Promise<string[]>
+  // Version du fichier (0 : absent) ; null quand le moteur n'en donne pas.
+  version(p: string): Promise<number | null>
+  // N'écrit que si le fichier est encore à `version` ; false sur conflit ou erreur.
+  writeIf(p: string, s: string, version: number | null): Promise<boolean>
 }
 
 export type EnAttente = { cle: string; ligne: string; date: string }
@@ -18,20 +22,24 @@ export const cheminFiche = (vault: string, nom: string): string => nfc(`${vault}
 const employe = (cle: string) => EMPLOYES.find((e) => e.cle === cle)
 
 // Le disque peut rendre « Équipe » ou « Créateur » en NFD : on compare en NFC et on garde le chemin réel.
-export async function trouver(fs: Fs, vault: string, nom: string): Promise<{ chemin: string; md: string } | null> {
-  const direct = cheminFiche(vault, nom)
+async function chercher(fs: Fs, dossier: string, fichier: string): Promise<{ chemin: string; md: string } | null> {
+  const direct = nfc(`${dossier}/${fichier}`)
   const md = await fs.read(direct)
   if (md !== null) return { chemin: direct, md }
-  const cible = nfc(`${nom}.md`)
-  for (const dossier of new Set([nfc(`${vault}/${DOSSIER}`), `${vault}/${DOSSIER}`.normalize('NFD')])) {
-    const reel = (await fs.list(dossier)).find((f) => nfc(f) === cible)
+  for (const d of new Set([nfc(dossier), dossier.normalize('NFD')])) {
+    const reel = (await fs.list(d)).find((f) => nfc(f) === nfc(fichier))
     if (reel === undefined) continue
-    const chemin = `${dossier}/${reel}`
+    const chemin = `${d}/${reel}`
     const lu = await fs.read(chemin)
     if (lu !== null) return { chemin, md: lu }
   }
   return null
 }
+
+export const trouver = (fs: Fs, vault: string, nom: string) => chercher(fs, `${vault}/${DOSSIER}`, `${nom}.md`)
+
+// Chemin réel du fichier s'il existe, sinon celui à créer.
+const cheminReel = async (fs: Fs, dossier: string, fichier: string) => (await chercher(fs, dossier, fichier))?.chemin ?? nfc(`${dossier}/${fichier}`)
 
 export async function lireFiche(fs: Fs, vault: string, cle: string): Promise<Fiche> {
   const e = employe(cle)
@@ -41,20 +49,32 @@ export async function lireFiche(fs: Fs, vault: string, cle: string): Promise<Fic
   return parseFiche(note.md, defaut)
 }
 
-// Relit la note juste avant d'écrire (jamais de contenu gardé en mémoire) : une seule écriture par fichier.
+const ESSAIS = 3
+
+// Chaque fichier est lu à une version et écrit seulement à cette version ; un conflit relance la lecture.
+// L'archive passe avant la note (rien de perdu) et ne reçoit jamais deux fois la même ligne.
 export async function ecrireLigne(fs: Fs, vault: string, cle: string, ligne: string, date: string): Promise<boolean> {
   const e = employe(cle)
   if (!e) return false
-  const note = await trouver(fs, vault, e.nom)
-  if (note === null || !parseFiche(note.md, {}).lisible) return false
-  const { md, archive } = insererJournal(note.md, ligne)
-  // L'archive d'abord : si elle échoue, la note reste intacte et rien n'est perdu.
-  if (archive.length > 0) {
-    const chemin = nfc(`${vault}/${DOSSIER}/Archives/${e.nom} ${date.slice(0, 7)}.md`)
-    const actuel = (await fs.read(chemin)) ?? ''
-    if (!(await fs.write(chemin, archive.map((l) => l + '\n').join('') + actuel))) return false
+  const dossier = `${vault}/${DOSSIER}`
+  for (let essai = 0; essai < ESSAIS; essai++) {
+    const existante = await trouver(fs, vault, e.nom)
+    if (existante === null) return false
+    const vNote = await fs.version(existante.chemin)
+    const md0 = await fs.read(existante.chemin)
+    if (md0 === null || !parseFiche(md0, {}).lisible) return false
+    const { md, archive } = insererJournal(md0, ligne)
+    if (archive.length > 0) {
+      const chemin = await cheminReel(fs, `${dossier}/Archives`, `${e.nom} ${date.slice(0, 7)}.md`)
+      const vArchive = await fs.version(chemin)
+      const actuel = (await fs.read(chemin)) ?? ''
+      const presentes = new Set(actuel.split('\n'))
+      const neuves = archive.filter((l) => !presentes.has(l))
+      if (neuves.length > 0 && !(await fs.writeIf(chemin, neuves.map((l) => l + '\n').join('') + actuel, vArchive))) continue
+    }
+    if (await fs.writeIf(existante.chemin, majCompteurs(md, date), vNote)) return true
   }
-  return fs.write(note.chemin, majCompteurs(md, date))
+  return false
 }
 
 export async function rejouerFile(fs: Fs, vault: string, file: EnAttente[]): Promise<EnAttente[]> {

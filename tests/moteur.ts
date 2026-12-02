@@ -19,21 +19,34 @@ export type Moteur = {
   echecs: Set<string>
   ouverts: string[]
   fermes: string[]
+  // Versions des fichiers et des clés du store (absent : 1 si présent, 0 sinon), comme `ifVersion` les lit.
+  versions: Map<string, number>
+  // Appelé juste avant chaque écriture : simule un autre écrivain qui passe entre la lecture et l'écriture.
+  avant?: (cible: string) => void
 }
 
 // Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
 export function brancher(on: any): Moteur {
-  const m: Moteur = { disque: {}, store: new Map(), statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [] }
+  const m: Moteur = { disque: {}, store: new Map(), statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map() }
   for (const e of EMPLOYES) m.disque[note(e.nom)] = fiche(e)
   on('fs.exists', (_: any, e: any) => ({ value: e.path in m.disque }))
   on('fs.read', (_: any, e: any) => {
     if (e.path in m.disque) return { value: m.disque[e.path] }
     throw new Error('ENOENT ' + e.path)
   })
+  const version = (k: string) => (k in m.disque ? (m.versions.get(k) ?? 1) : 0)
+  on('fs.stat', (_: any, e: any) => {
+    if (!(e.path in m.disque)) throw new Error('ENOENT ' + e.path)
+    return { value: { kind: 'file', size: m.disque[e.path]!.length, mtimeMs: 0, isLink: false, version: version(e.path) } }
+  })
   on('fs.write', (_: any, e: any) => {
+    m.avant?.(e.path)
     if ([...m.echecs].some((x) => e.path.includes(x))) throw new Error('EACCES')
+    if (e.ifVersion !== undefined && version(e.path) !== e.ifVersion) return { value: { isSet: false, version: version(e.path) } }
+    const v = version(e.path) + 1
     m.disque[e.path] = e.text
-    return { value: undefined }
+    m.versions.set(e.path, v)
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: v } }
   })
   // Entrées directes d'un dossier : fichiers et sous-dossiers (premier segment du chemin restant).
   on('fs.list', (_: any, e: any) => {
@@ -45,10 +58,15 @@ export function brancher(on: any): Moteur {
     }
     return { value: [...noms].map(([name, kind]) => ({ name, kind, size: 0, mtimeMs: 0, isLink: false })) }
   })
-  on('store.get', (_: any, e: any) => ({ value: m.store.get(e.key) }))
+  const versionStore = (k: string) => (m.store.has(k) ? (m.versions.get('store:' + k) ?? 1) : 0)
+  on('store.get', (_: any, e: any) => ({ value: m.store.get(e.key), version: versionStore(e.key) }))
   on('store.set', (_: any, e: any) => {
+    m.avant?.('store:' + e.key)
+    if (e.ifVersion !== undefined && versionStore(e.key) !== e.ifVersion) return { value: { isSet: false, version: versionStore(e.key) } }
+    const v = versionStore(e.key) + 1
     m.store.set(e.key, structuredClone(e.value))
-    return { value: undefined }
+    m.versions.set('store:' + e.key, v)
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: v } }
   })
   on('ui.status', (_: any, e: any) => {
     m.statuts.push(e.text)

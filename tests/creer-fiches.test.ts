@@ -35,6 +35,8 @@ function fsMemoire(disque: Record<string, string>): Fs {
     read: async (p) => disque[p] ?? null,
     write: async (p, s) => ((disque[p] = s), true),
     list: async (d) => Object.keys(disque).filter((k) => k.startsWith(d + '/')).map((k) => k.slice(d.length + 1)),
+    version: async () => null,
+    writeIf: async () => false,
   }
 }
 

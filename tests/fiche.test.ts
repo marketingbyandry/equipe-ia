@@ -125,3 +125,9 @@ test('majCompteurs : champs absents ajoutes dans le frontmatter', () => {
   const r = majCompteurs('---\nnom: X\n---\ncorps\n', '2026-12-02')
   expect(r).toBe('---\nnom: X\ninterventions: 1\nderniere: "2026-12-02"\n---\ncorps\n')
 })
+
+test('majCompteurs : une date plus ancienne ne fait pas reculer derniere', () => {
+  const r = majCompteurs(COMPLETE, '2026-11-01')
+  expect(r).toContain('derniere: "2026-11-30"\n')
+  expect(r).toContain('interventions: 4\n')
+})

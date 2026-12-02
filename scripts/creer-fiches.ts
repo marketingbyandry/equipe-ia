@@ -41,6 +41,9 @@ const fs: Fs = {
     return true
   },
   list: async (d) => (existsSync(d) ? readdirSync(d) : []),
+  // Le script ne fait que créer (flag wx) : pas de version à suivre.
+  version: async () => null,
+  writeIf: async () => false,
 }
 
 creerFiches(fs, vault, attribution).then((r) => {

@@ -171,6 +171,7 @@ export function majCompteurs(md: string, date: string): string {
     else entete.push(`${cle}: ${valeur('')}${eol}`)
   }
   poser('interventions', (a) => String((Number.parseInt(a, 10) || 0) + 1))
-  poser('derniere', () => `"${date}"`)
+  // Un rejeu tardif ne fait pas reculer la date (les dates ISO se comparent en texte).
+  poser('derniere', (ancien) => `"${ancien > date ? ancien : date}"`)
   return [...entete, ...lignes.slice(fin)].join('')
 }

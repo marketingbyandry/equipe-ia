@@ -6,7 +6,10 @@ const V = '/v'
 const NOTE = '---\nnom: Créateur\ncle: createur\nmission: "m"\ninterventions: 0\nderniere: ""\n---\n\n## Journal\n<!-- equipe:journal -->\n'
 
 // Disque en mémoire : comparaison exacte des chemins, comme un disque qui garde la forme NFD.
-function fsMemoire(disque: Record<string, string>, echec: (p: string) => boolean = () => false): Fs {
+// `avant` simule un autre écrivain qui passe entre la lecture de la version et l'écriture.
+function fsMemoire(disque: Record<string, string>, echec: (p: string) => boolean = () => false, avant: (p: string) => void = () => {}): Fs {
+  // La version suit le contenu : toute modification, même faite en douce par `avant`, la change.
+  const v = (p: string) => (p in disque ? 1 + [...disque[p]!].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1000003, 7) : 0)
   return {
     read: async (p) => disque[p] ?? null,
     write: async (p, s) => {
@@ -15,6 +18,13 @@ function fsMemoire(disque: Record<string, string>, echec: (p: string) => boolean
       return true
     },
     list: async (d) => Object.keys(disque).filter((k) => k.startsWith(d + '/') && !k.slice(d.length + 1).includes('/')).map((k) => k.slice(d.length + 1)),
+    version: async (p) => v(p),
+    writeIf: async (p, s, ver) => {
+      avant(p)
+      if (echec(p) || v(p) !== ver) return false
+      disque[p] = s
+      return true
+    },
   }
 }
 
@@ -101,4 +111,71 @@ test('rejouerFile : renvoie ce qui reste en echec', async () => {
   ])
   expect(reste).toEqual([{ cle: 'plume', ligne: '- b', date: '2026-12-02' }])
   expect(d[cheminFiche(V, 'Créateur')]).toContain('- a')
+})
+
+test('conflit d ecriture : la note est relue et l ecriture rejouee, rien n est perdu', async () => {
+  const chemin = cheminFiche(V, 'Créateur')
+  const d: Record<string, string> = { [chemin]: NOTE }
+  let fait = false
+  const fs = fsMemoire(d, () => false, (p) => {
+    if (p === chemin && !fait) {
+      fait = true
+      d[chemin] = d[chemin]!.replace('## Journal', '## Règles apprises\n- autre session\n\n## Journal')
+    }
+  })
+  expect(await ecrireLigne(fs, V, 'createur', '- 2026-12-02 · p · un', '2026-12-02')).toBe(true)
+  expect(d[chemin]).toContain('- autre session')
+  expect(d[chemin]).toContain('· un')
+})
+
+test('conflits persistants : 3 essais puis false, jamais d ecriture a moitie', async () => {
+  const chemin = cheminFiche(V, 'Créateur')
+  const d: Record<string, string> = { [chemin]: NOTE }
+  let essais = 0
+  const fs = fsMemoire(d, () => false, (p) => {
+    if (p === chemin) {
+      essais++
+      d[chemin] = d[chemin]! + `\nbruit ${essais}`
+    }
+  })
+  expect(await ecrireLigne(fs, V, 'createur', '- l', '2026-12-02')).toBe(false)
+  expect(essais).toBe(3)
+  expect(d[chemin]).not.toContain('- l\n')
+})
+
+test('archive deja ecrite puis conflit sur la note : pas de double archivage', async () => {
+  const chemin = cheminFiche(V, 'Créateur')
+  const arch = `${V}/Agents HQ/Équipe/Archives/Créateur 2026-12.md`
+  const d: Record<string, string> = { [chemin]: NOTE }
+  const fs0 = fsMemoire(d)
+  for (let i = 0; i < 60; i++) await ecrireLigne(fs0, V, 'createur', `- l${i}`, '2026-12-02')
+  let fait = false
+  const fs = fsMemoire(d, () => false, (p) => {
+    if (p === chemin && !fait) {
+      fait = true
+      d[chemin] = d[chemin]! + '\nmodif'
+    }
+  })
+  expect(await ecrireLigne(fs, V, 'createur', '- l60', '2026-12-02')).toBe(true)
+  expect(d[arch]!.split('\n').filter((l) => l === '- l0')).toHaveLength(1)
+})
+
+test('archive deja presente au nom NFD : completee, pas de second fichier', async () => {
+  const chemin = cheminFiche(V, 'Créateur')
+  const arch = `${V}/Agents HQ/Équipe/Archives/Créateur 2026-12.md`.normalize('NFD')
+  const d: Record<string, string> = { [chemin]: NOTE, [arch]: '- ancienne\n' }
+  const fs = fsMemoire(d)
+  for (let i = 0; i < 61; i++) await ecrireLigne(fs, V, 'createur', `- l${i}`, '2026-12-02')
+  expect(Object.keys(d).filter((k) => k.includes('Archives'))).toEqual([arch])
+  expect(d[arch]).toBe('- l0\n- ancienne\n')
+})
+
+test('rejeu d une ligne ancienne : derniere garde la date la plus recente', async () => {
+  const chemin = cheminFiche(V, 'Créateur')
+  const d: Record<string, string> = { [chemin]: NOTE }
+  const fs = fsMemoire(d)
+  await ecrireLigne(fs, V, 'createur', '- recente', '2026-12-05')
+  await ecrireLigne(fs, V, 'createur', '- vieille', '2026-12-01')
+  expect(d[chemin]).toContain('derniere: "2026-12-05"')
+  expect(d[chemin]).toContain('interventions: 2')
 })

@@ -47,7 +47,23 @@ export function fsDe($: Dollar): Fs {
       return false
     }
   },
-  list: async (d) => {
+  version: async (p) => {
+      try {
+        return (await $.fs.stat(p)).version ?? null
+      } catch {
+        return 0
+      }
+    },
+    writeIf: async (p, s, version) => {
+      try {
+        if (version === null) await $.fs.write(p, s)
+        else if (!(await $.fs.write(p, s, { ifVersion: version })).isSet) return false
+        return true
+      } catch {
+        return false
+      }
+    },
+    list: async (d) => {
     try {
       return (await $.fs.list(d)).map((e) => e.name)
     } catch {
