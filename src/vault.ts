@@ -18,7 +18,7 @@ export const cheminFiche = (vault: string, nom: string): string => nfc(`${vault}
 const employe = (cle: string) => EMPLOYES.find((e) => e.cle === cle)
 
 // Le disque peut rendre « Équipe » ou « Créateur » en NFD : on compare en NFC et on garde le chemin réel.
-async function trouver(fs: Fs, vault: string, nom: string): Promise<{ chemin: string; md: string } | null> {
+export async function trouver(fs: Fs, vault: string, nom: string): Promise<{ chemin: string; md: string } | null> {
   const direct = cheminFiche(vault, nom)
   const md = await fs.read(direct)
   if (md !== null) return { chemin: direct, md }

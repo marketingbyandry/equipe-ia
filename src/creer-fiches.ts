@@ -1,0 +1,90 @@
+import { EMPLOYES, normaliser } from './equipe'
+import type { Employe } from './equipe'
+import { cheminFiche, trouver } from './vault'
+import type { Fs } from './vault'
+
+type Attribution = Record<string, { outils: string[]; agents: string[] }>
+
+// « a, b (détail, détail), c » -> [a, b, c] : virgules des parenthèses ignorées, backticks et parenthèses retirés.
+function elements(liste: string): string[] {
+  const items: string[] = []
+  let profondeur = 0
+  let courant = ''
+  for (const c of liste.replace(/`\/`/g, '`,`')) {
+    if (c === '(') profondeur++
+    if (c === ')') profondeur--
+    if (c === ',' && profondeur === 0) {
+      items.push(courant)
+      courant = ''
+    } else courant += c
+  }
+  items.push(courant)
+  return items.map((i) => i.replace(/\([^)]*\)/g, '').replace(/`/g, '').trim()).filter((i) => i !== '')
+}
+
+// Par employé (section `### <Nom>`) : `outils` = Skills + Connecteurs/MCP, `agents` = Agents.
+export function extraireAttribution(md: string): Attribution {
+  const resultat: Attribution = {}
+  let courant: { outils: string[]; agents: string[] } | null = null
+  for (const l of md.split('\n')) {
+    const titre = /^###\s+(.+?)(?:\s+—\s.*)?$/.exec(l)
+    if (titre) {
+      const emp = EMPLOYES.find((e) => normaliser(e.nom) === normaliser(titre[1]!))
+      courant = emp ? (resultat[emp.cle] = { outils: [], agents: [] }) : null
+      continue
+    }
+    if (/^#{1,2}\s/.test(l)) {
+      courant = null
+      continue
+    }
+    const champ = /^-\s+(Skills|Agents|Connecteurs(?: et MCP)?|MCP)\s*:\s*(.*)$/.exec(l)
+    if (courant && champ) courant[champ[1] === 'Agents' ? 'agents' : 'outils'].push(...elements(champ[2]!))
+  }
+  return resultat
+}
+
+const liste = (items: string[]) => `[${items.map((i) => (/[:*,#[\]{}]/.test(i) ? `"${i}"` : i)).join(', ')}]`
+
+function gabarit(e: Employe, a: Attribution[string] | undefined): string {
+  const restriction = e.liberte === 'autonome' ? '' : `\n\nLiberté : ${e.liberte} (appliquée par le mod).`
+  return `---
+type: employe
+nom: ${e.nom}
+cle: ${e.cle}
+alias: ${liste(e.alias)}
+niveau: ${e.niveau}
+${e.cle === 'createur' ? 'manager: Marketeur\n' : ''}mission: "${e.mission}"
+liberte: ${e.liberte}
+mots_cles: ${liste(e.motsCles)}
+outils: ${liste(a?.outils ?? [])}
+agents: ${liste(a?.agents ?? [])}
+interventions: 0
+derniere: ""
+---
+
+# ${e.nom}
+
+## Fiche
+${e.nom} : ${e.mission}.${restriction}
+
+Comment il travaille, ce qu'il ne fait jamais : à compléter.
+
+## Règles apprises
+- (ajoutées quand Antoine valide une correction)
+
+## Journal
+<!-- equipe:journal -->
+`
+}
+
+// Crée les notes manquantes ; n'écrase jamais une note existante (quelle que soit sa forme NFC/NFD).
+export async function creerFiches(fs: Fs, vault: string, attribution: string): Promise<{ crees: string[]; ignores: string[] }> {
+  const par = extraireAttribution(attribution)
+  const crees: string[] = []
+  const ignores: string[] = []
+  for (const e of EMPLOYES) {
+    if ((await trouver(fs, vault, e.nom)) !== null) ignores.push(e.nom)
+    else if (await fs.write(cheminFiche(vault, e.nom), gabarit(e, par[e.cle]))) crees.push(e.nom)
+  }
+  return { crees, ignores }
+}
