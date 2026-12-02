@@ -1,0 +1,5 @@
+{
+  "name": "equipe-ia",
+  "owner": { "name": "marketingbyandry" },
+  "plugins": [{ "name": "equipe-ia", "source": "./" }]
+}
