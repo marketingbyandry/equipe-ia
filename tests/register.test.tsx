@@ -50,12 +50,34 @@ test('prompt.compose : section absente avant le réveil, présente après', asyn
   expect(s?.text).toContain('outil-plume')
 })
 
-test('la section est relue dans la note à chaque composition', async ($, on) => {
+test('la section est figée entre deux requêtes, relue au compactage et au début de session', async ($, on) => {
   const m = brancher(on)
+  on('session.compact', () => ({ skip: 'test' }))
   await demarrer($)
   await dire($, '@plume écris')
+  const texte = async () => (await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text
   m.disque[note('Plume')] = m.disque[note('Plume')]!.replace('Fiche de Plume.', 'Fiche modifiée à la main.')
-  expect((await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text).toContain('Fiche modifiée à la main.')
+  expect(await texte()).toContain('Fiche de Plume.')
+  expect(await texte()).toBe(await texte())
+  await $.session.compact({ trigger: 'manual', messages: [] })
+  expect(await texte()).toContain('Fiche modifiée à la main.')
+  m.disque[note('Plume')] = m.disque[note('Plume')]!.replace('Fiche modifiée à la main.', 'Fiche du matin.')
+  await demarrer($)
+  expect(await texte()).toContain('Fiche du matin.')
+})
+
+test('liberté : la plus stricte entre la table et la note, la même dans la section', async ($, on) => {
+  const m = brancher(on)
+  // Plume est autonome dans la table, lecture-seule dans la note ; Veilleur l'inverse.
+  m.disque[note('Plume')] = m.disque[note('Plume')]!.replace('liberte: autonome', 'liberte: lecture-seule')
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace('liberte: lecture-seule', 'liberte: autonome')
+  await demarrer($)
+  await dire($, '@plume écris')
+  expect((await bash($, 'git push origin x')).deny).toBeDefined()
+  expect((await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text).toContain('Liberté : lecture-seule')
+  await dire($, '@veilleur surveille')
+  expect((await bash($, 'git push origin x')).deny).toBeDefined()
+  expect((await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text).toContain('Liberté : lecture-seule')
 })
 
 test('délégation à dev-builder : ligne dans la note du Builder', async ($, on) => {

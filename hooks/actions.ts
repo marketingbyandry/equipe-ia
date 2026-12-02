@@ -4,6 +4,9 @@ import type { Combo } from '../types'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
+import { plusStricte } from '../src/liberte'
+import { construireSection } from '../src/reveil'
+import { lireFiche } from '../src/vault'
 import { ecrireLigne, rejouerFile } from '../src/vault'
 import type { EnAttente, Fs } from '../src/vault'
 
@@ -15,6 +18,8 @@ const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, nul
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
+const sectionFigee = atom({ plugin: 'equipe-ia', key: 'section' } as const, null)
+const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
 export type Dollar = EngineInterface
@@ -124,6 +129,22 @@ export async function journaliserSession($: Dollar, cle: string, passationVers?:
   await ecrireOuFile($, cle, ligne)
 }
 
+// Fige la section de réveil et la liberté du titulaire (note relue ici seulement) : le prompt système reste stable entre deux requêtes.
+export async function figerSection($: Dollar): Promise<void> {
+  const cle = await read($, titulaire)
+  const emp = employe(cle)
+  if (cle === null || !emp) {
+    await update($, sectionFigee, () => null)
+    await update($, libertePosee, () => null)
+    return
+  }
+  const f = await lireFiche(fsDe($), proc.vault, cle)
+  const effective = plusStricte(emp.liberte, f.liberte)
+  const texte = construireSection({ ...f, liberte: effective }, (await read($, combo)) ?? undefined)
+  await update($, sectionFigee, () => texte)
+  await update($, libertePosee, () => effective)
+}
+
 export async function majStatut($: Dollar): Promise<void> {
   const cle = await read($, titulaire)
   const c = await read($, combo)
@@ -154,6 +175,7 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
   if (cle !== null) titulaires[sid] = { cle, t: Date.now() }
   else delete titulaires[sid]
   await $.store.set('titulaires', titulaires)
+  await figerSection($)
   await majStatut($)
   await rafraichir($)
 }
@@ -166,6 +188,7 @@ export async function restaurer($: Dollar): Promise<void> {
   if (Object.keys(valides).length !== Object.keys(titulaires).length) await $.store.set('titulaires', valides)
   const t = valides[sid]
   if (t && employe(t.cle)) await update($, titulaire, () => t.cle)
+  await figerSection($)
   await majStatut($)
 }
 

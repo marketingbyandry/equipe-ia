@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
+import { plusStricte, ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
 
 const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou écris « ok publie »'
 const cm = { liberte: 'demande-d-abord', cle: 'cm' } as const
@@ -78,4 +78,13 @@ test('estAccordPublication', () => {
   expect(estAccordPublication('ok publie')).toBe(true)
   expect(estAccordPublication('non, ne publie pas')).toBe(false)
   expect(estAccordPublication('ok')).toBe(false)
+})
+
+test('plusStricte : lecture-seule > demande-d-abord > autonome', () => {
+  expect(plusStricte('autonome', 'lecture-seule')).toBe('lecture-seule')
+  expect(plusStricte('lecture-seule', 'autonome')).toBe('lecture-seule')
+  expect(plusStricte('demande-d-abord', 'autonome')).toBe('demande-d-abord')
+  expect(plusStricte('autonome', 'demande-d-abord')).toBe('demande-d-abord')
+  expect(plusStricte('autonome', 'autonome')).toBe('autonome')
+  expect(plusStricte('demande-d-abord', 'lecture-seule')).toBe('lecture-seule')
 })

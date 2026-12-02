@@ -1,6 +1,9 @@
 import { normaliser } from './equipe'
 import type { Liberte } from './fiche'
 
+const RANG: Record<Liberte, number> = { autonome: 0, 'demande-d-abord': 1, 'lecture-seule': 2 }
+export const plusStricte = (a: Liberte, b: Liberte): Liberte => (RANG[b] > RANG[a] ? b : a)
+
 export type Decision = { refuser?: string; avertir?: string }
 
 export const REFUS_PUBLICATION = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou écris « ok publie »'

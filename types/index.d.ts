@@ -18,6 +18,9 @@ declare module 'claude-code' {
       depuisReveil: Shaped<DepuisReveil>
       // La section de réveil n'a pas encore été montrée au modèle dans cette conversation.
       contextePending: boolean
+      // Section de réveil et liberté en vigueur, figées au réveil, à la restauration et au compactage.
+      section: string | null
+      liberte: string | null
       panneauOuvert: boolean
       // Onglet du panneau : 'employes' ou 'combinaisons'.
       onglet: string

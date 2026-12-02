@@ -1,14 +1,14 @@
 import type { Combo } from '../types'
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
+import type { Liberte } from '../src/fiche'
 import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
 import { ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
-import { construireSection } from '../src/reveil'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, proc, rejouer, restaurer, reveiller, tronquer } from './actions'
+import { PANNEAU, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, proc, rejouer, restaurer, reveiller, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { enregistrerPanneau } from './panneau'
 
@@ -16,6 +16,8 @@ import { enregistrerPanneau } from './panneau'
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
 const combo = atom({ plugin: 'equipe-ia', key: 'combo' } as const, null as Combo | null, { shape: 'combo-1' })
 const ignores = atom({ plugin: 'equipe-ia', key: 'ignores' } as const, [] as string[], { shape: 'ignores-1' })
+const sectionFigee = atom({ plugin: 'equipe-ia', key: 'section' } as const, null)
+const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
 const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
@@ -29,13 +31,6 @@ function log($: Dollar, nom: string, err: unknown): void {
   } catch {
     // moteur déjà arrêté : rien à faire
   }
-}
-
-// Section de réveil du titulaire courant, relue dans la note à chaque appel (pas de cache).
-async function sectionCourante($: Dollar): Promise<string | null> {
-  const cle = await read($, titulaire)
-  if (cle === null) return null
-  return construireSection(await lireFiche(fsDe($), proc.vault, cle), (await read($, combo)) ?? undefined)
 }
 
 export const register: Register = (on, options) => {
@@ -103,7 +98,7 @@ export const register: Register = (on, options) => {
       let context = e.context
       if (await read($, contextePending)) {
         // Le réveil au milieu d'une conversation doit être vu tout de suite : la section est jointe à ce message (prompt.compose la porte ensuite).
-        const section = await sectionCourante($)
+        const section = await read($, sectionFigee)
         if (section !== null) context = [...(e.context ?? []), section]
         await update($, contextePending, () => false)
       }
@@ -117,7 +112,7 @@ export const register: Register = (on, options) => {
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
     try {
-      const section = await sectionCourante($)
+      const section = await read($, sectionFigee)
       if (section !== null) return { sections: [...r.sections, { id: 'equipe-ia:reveil', text: section, scope: 'session' as const }] }
     } catch (err) {
       log($, 'prompt.compose', err)
@@ -129,16 +124,17 @@ export const register: Register = (on, options) => {
     let sortant = e
     try {
       const emp = employe(await read($, titulaire))
+      const effective = ((await read($, libertePosee)) ?? emp?.liberte ?? null) as Liberte | null
       const outil: string = e.tool
       if (emp) {
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
         let autorisee = false
-        if (emp.liberte === 'demande-d-abord' && estPublication(outil))
+        if (effective === 'demande-d-abord' && estPublication(outil))
           await update($, autorisationPublication, (v) => {
             autorisee = v
             return false
           })
-        const d = decider({ liberte: emp.liberte, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, autorisationPublication: autorisee })
+        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, autorisationPublication: autorisee })
         if (d.refuser !== undefined) return { deny: d.refuser }
         if (d.avertir !== undefined) $.ui.toast(d.avertir)
         if (e.tool === 'Bash') {
@@ -165,6 +161,16 @@ export const register: Register = (on, options) => {
       log($, 'tool.call/pr', err)
     }
     return ran
+  })
+
+  // Compactage : la note est relue, la section figée suit.
+  on('session.compact', async ($, e, next) => {
+    try {
+      await figerSection($)
+    } catch (err) {
+      log($, 'session.compact', err)
+    }
+    return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
