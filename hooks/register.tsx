@@ -131,11 +131,16 @@ export const register: Register = (on, options) => {
       const emp = employe(await read($, titulaire))
       const outil: string = e.tool
       if (emp) {
-        const autorisee = await read($, autorisationPublication)
+        // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
+        let autorisee = false
+        if (emp.liberte === 'demande-d-abord' && estPublication(outil))
+          await update($, autorisationPublication, (v) => {
+            autorisee = v
+            return false
+          })
         const d = decider({ liberte: emp.liberte, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, autorisationPublication: autorisee })
         if (d.refuser !== undefined) return { deny: d.refuser }
         if (d.avertir !== undefined) $.ui.toast(d.avertir)
-        if (autorisee && estPublication(outil)) await update($, autorisationPublication, () => false)
         if (e.tool === 'Bash') {
           const commande = ajouterTrailer(e.command, emp.nom)
           if (commande !== null) sortant = { ...e, command: commande }

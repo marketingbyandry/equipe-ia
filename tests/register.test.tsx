@@ -283,3 +283,13 @@ test('rejeu : une session qui a déjà vidé la file ne la rejoue pas une second
   expect(m.disque[note('Plume')]).not.toContain('rejouee')
   expect(m.store.get('file')).toEqual([])
 })
+
+test('deux publications en parallèle après « ok publie » : une seule passe', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@cm programme')
+  await dire($, 'ok publie')
+  const post = () => $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })
+  const r = await Promise.all([post(), post()])
+  expect(r.filter((x: any) => x.deny === undefined)).toHaveLength(1)
+})
