@@ -18,7 +18,8 @@ const decouper = (s: string): string[] => normaliser(s).split(/[^\p{L}\p{N}]+/u)
 
 // Un mot du message répond à un mot-clé s'il lui est égal ou le commence (« rédiger » ~ « rédige ») ; un mot ne compte qu'une fois.
 // Évite « contexte » ~ « texte » : un mot-clé n'est jamais cherché au milieu d'un mot.
-function compter(mots: string[], motsCles: readonly string[]): number {
+export function compterMotsCles(message: string, motsCles: readonly string[]): number {
+  const mots = decouper(message)
   const pris = new Set<number>()
   let n = 0
   for (const k of motsCles) {
@@ -37,8 +38,7 @@ function compter(mots: string[], motsCles: readonly string[]): number {
 // Bascule seule si un candidat est net ; sinon null (la suggestion manuelle prend le relais).
 export function choisirAuto(message: string, fiches: readonly FicheAuto[], titulaire: string | null, etat: EtatAuto): { cle: string } | { egalite: string[] } | null {
   if (etat.suspendu || etat.depuisBascule < ESPACEMENT || titulaire === null) return null
-  const mots = decouper(message)
-  const scores = fiches.map((f) => ({ f, n: compter(mots, f.motsCles) })).sort((a, b) => b.n - a.n)
+  const scores = fiches.map((f) => ({ f, n: compterMotsCles(message, f.motsCles) })).sort((a, b) => b.n - a.n)
   const [premier] = scores
   if (!premier || premier.n < SEUIL) return null
   const scoreTitulaire = scores.find((s) => s.f.cle === titulaire)?.n ?? 0
