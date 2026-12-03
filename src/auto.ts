@@ -1,4 +1,4 @@
-import { normaliser } from './equipe'
+import { EMPLOYES, normaliser } from './equipe'
 import type { Fiche } from './fiche'
 
 export interface EtatAuto {
@@ -12,7 +12,10 @@ const SEUIL = 3
 const MARGE = 2
 const ESPACEMENT = 3
 
-type FicheAuto = Pick<Fiche, 'cle' | 'motsCles' | 'liberte'>
+type FicheAuto = Pick<Fiche, 'cle' | 'motsCles'>
+
+// Exclusions décidées par la table codée en dur : une fiche modifiée à la main ne les lève pas.
+const exclu = (cle: string): boolean => cle === 'cm' || EMPLOYES.find((e) => e.cle === cle)?.liberte === 'demande-d-abord'
 
 const decouper = (s: string): string[] => normaliser(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
 
@@ -43,7 +46,7 @@ export function choisirAuto(message: string, fiches: readonly FicheAuto[], titul
   if (!premier || premier.n < SEUIL) return null
   const scoreTitulaire = scores.find((s) => s.f.cle === titulaire)?.n ?? 0
   if (premier.n < scoreTitulaire + MARGE) return null
-  const admis = (s: { f: FicheAuto }) => s.f.cle !== titulaire && s.f.cle !== 'cm' && s.f.liberte !== 'demande-d-abord'
+  const admis = (s: { f: FicheAuto }) => s.f.cle !== titulaire && !exclu(s.f.cle)
   if (!admis(premier)) return null
   const ex = scores.filter((s) => s.n === premier.n)
   if (ex.length > 1) return ex.every(admis) ? { egalite: ex.map((s) => s.f.cle) } : null
@@ -59,4 +62,40 @@ export async function trancherEgalite(message: string, cles: string[], demander:
   } catch {
     return null
   }
+}
+
+export interface Comprehension {
+  cle: string
+  confiance: 'haute' | 'moyenne' | 'basse'
+  raison: string
+}
+
+const premiereLigne = (t: string): string => (t.split('\n').find((l) => l.trim() !== '') ?? '').trim().slice(0, 200)
+
+// Haiku lit la demande et dit quel employé la traite ; toute erreur, clé inconnue ou JSON invalide : null (secours par mots-clés).
+export async function comprendre(
+  message: string,
+  precedent: string | null,
+  titulaire: string,
+  fiches: readonly Pick<Fiche, 'cle' | 'nom' | 'mission' | 'fiche'>[],
+  appel: (prompt: string) => Promise<string>,
+): Promise<Comprehension | null> {
+  try {
+    const equipe = fiches.map((f) => `- ${f.cle} (${f.nom}) : ${f.mission}. ${premiereLigne(f.fiche)}`).join('\n')
+    const prompt = `Équipe :\n${equipe}\n\nTitulaire actuel : ${titulaire}\nMessage précédent : ${precedent ?? '(aucun)'}\nMessage actuel : ${message}\n\nQuel employé doit traiter le message actuel ? Choisis selon la nature du travail demandé (coder, écrire, concevoir un visuel, publier…), jamais par habitude : le titulaire ne garde la main que si le message relève vraiment de son métier ou reste ambigu. Réponds par un JSON strict, rien d'autre : {"cle": "<clé>", "confiance": "haute|moyenne|basse", "raison": "<6 mots maximum>"}`
+    const texte = await appel(prompt)
+    const j = JSON.parse(texte.slice(texte.indexOf('{'), texte.lastIndexOf('}') + 1)) as Record<string, unknown>
+    if (typeof j.cle !== 'string' || !fiches.some((f) => f.cle === j.cle)) return null
+    if (j.confiance !== 'haute' && j.confiance !== 'moyenne' && j.confiance !== 'basse') return null
+    if (typeof j.raison !== 'string') return null
+    return { cle: j.cle, confiance: j.confiance, raison: j.raison.replace(/[@\p{Cc}]/gu, ' ').trim().split(/\s+/).slice(0, 6).join(' ') }
+  } catch {
+    return null
+  }
+}
+
+// Bascule sur confiance haute vers un autre employé admis, à chaque message ; seul garde-fou : pas de retour vers l'ancien titulaire au message qui suit une bascule.
+export function choisirParComprehension(c: Comprehension, titulaire: string | null, etat: { suspendu: boolean; retourInterdit: string | null }): string | null {
+  if (etat.suspendu || titulaire === null || c.confiance !== 'haute' || c.cle === titulaire || c.cle === etat.retourInterdit || exclu(c.cle)) return null
+  return c.cle
 }
