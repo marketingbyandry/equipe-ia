@@ -79,7 +79,7 @@ export async function comprendre(
 ): Promise<Comprehension | null> {
   try {
     const equipe = fiches.map((f) => `- ${f.cle} (${f.nom}) : ${f.mission}. ${premiereLigne(f.fiche)}`).join('\n')
-    const prompt = `Équipe :\n${equipe}\n\nTitulaire actuel : ${titulaire}\nMessage précédent : ${precedent ?? '(aucun)'}\nMessage actuel : ${message}\n\nQuel employé doit traiter le message actuel ? Réponds par un JSON strict, rien d'autre : {"cle": "<clé>", "confiance": "haute|moyenne|basse", "raison": "<6 mots maximum>"}`
+    const prompt = `Équipe :\n${equipe}\n\nTitulaire actuel : ${titulaire}\nMessage précédent : ${precedent ?? '(aucun)'}\nMessage actuel : ${message}\n\nQuel employé doit traiter le message actuel ? Choisis selon la nature du travail demandé (coder, écrire, concevoir un visuel, publier…), jamais par habitude : le titulaire ne garde la main que si le message relève vraiment de son métier ou reste ambigu. Réponds par un JSON strict, rien d'autre : {"cle": "<clé>", "confiance": "haute|moyenne|basse", "raison": "<6 mots maximum>"}`
     const texte = await appel(prompt)
     const j = JSON.parse(texte.slice(texte.indexOf('{'), texte.lastIndexOf('}') + 1)) as Record<string, unknown>
     if (typeof j.cle !== 'string' || !fiches.some((f) => f.cle === j.cle)) return null
