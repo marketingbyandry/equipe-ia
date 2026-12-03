@@ -5,7 +5,7 @@ import { anciennete, compterRestes } from '../src/affichage'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { chaine, nomDe } from '../src/reveil'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, aujourdhui, autoActif, basculerAuto, demarrerCombo, employe, fsDe, passer, proc, rafraichir, reveiller } from './actions'
+import { PANNEAU, aujourdhui, autoActif, basculerAuto, demarrerCombo, employe, fsDe, passer, proc, rafraichir, reveiller, suspendreSiRemplace } from './actions'
 import type { Dollar } from './actions'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -15,7 +15,6 @@ const ignores = atom({ plugin: 'equipe-ia', key: 'ignores' } as const, [] as str
 const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
-const autoSuspendu = atom({ plugin: 'equipe-ia', key: 'autoSuspendu' } as const, false)
 const onglet = atom({ plugin: 'equipe-ia', key: 'onglet' } as const, 'employes')
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
@@ -77,7 +76,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
               label={emp.cle === cle ? 'Libérer' : emp.nom}
               variant={emp.cle === cle ? undefined : 'primary'}
               onPress={() => agir($, 'employe', async () => {
-                await update($, autoSuspendu, () => true) // choix à la main : l'Auto s'arrête pour la session
+                await suspendreSiRemplace($)
                 await reveiller($, emp.cle === cle ? null : emp.cle)
               })}
             />
@@ -150,7 +149,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
       <Box>
         <Text>{`${employe(s)?.nom ?? s} ? `}</Text>
         <Button key="reveiller" label="Réveiller" variant="primary" onPress={() => agir($, 'reveiller', async () => {
-          await update($, autoSuspendu, () => true)
+          await suspendreSiRemplace($)
           await reveiller($, s)
         })} />
         <Button

@@ -12,17 +12,17 @@ const PANE = {
 const BUILDER = 'bug code api'
 const CREATEUR = 'maquette visuel logo'
 
+// Titulaire Plume posé par un vrai premier choix (clic dans le panneau) : point de départ, il ne suspend pas l'Auto.
 async function demarrerAuto($: any, on: any, auto = true, haiku?: (e: any) => unknown, plume = true) {
   const m = brancher(on)
   if (haiku) on('model.complete', (_: any, e: any) => ({ value: haiku(e) }))
   if (auto) m.store.set('auto', true)
-  // Titulaire Plume restauré comme à la reprise d'une session : ni clic ni @nom, donc l'Auto n'est pas suspendu.
-  if (plume) m.store.set('titulaires', { s1: { cle: 'plume', t: Date.now() } })
   await demarrer($)
+  if (plume) await donner($, 'plume')
   return m
 }
 
-// Titulaire posé par clic (un @nom suspendrait le mode Auto).
+// Choix manuel par clic dans le panneau.
 async function donner($: any, cle: string) {
   const ui = await $.ui.mount(PANE)
   await ui.press({ key: 'emp-' + cle })
@@ -80,11 +80,13 @@ test('@nom à la main : auto suspendu pour la session', async ($, on) => {
   await dire($, BUILDER)
   expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
   await dire($, '@plume reviens')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto (pause)')
   await dire($, 'a')
   await dire($, 'b')
   await dire($, 'c')
   await dire($, BUILDER)
-  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto (pause)')
+  expect((m.store.get('autoSession') as any).s1.suspendu).toBe(true)
 })
 
 test('égalité : l’arbitre Haiku tranche', async ($, on) => {
@@ -118,12 +120,22 @@ test('panneau : interrupteur Auto, persistant dans le store', async ($, on) => {
   await ui.unmount()
 })
 
-test('clic manuel sur un employé : auto suspendu pour la session', async ($, on) => {
-  const m = await demarrerAuto($, on, true, undefined, false)
-  await donner($, 'plume')
+test('clic manuel qui remplace le titulaire : auto suspendu', async ($, on) => {
+  const m = await demarrerAuto($, on)
+  await donner($, 'createur')
   await dire($, 'a')
   await dire($, 'b')
   await dire($, 'c')
   await dire($, BUILDER)
+  expect(m.statuts.at(-1)).toBe('◆ Créateur · auto (pause)')
+})
+
+test('premier @nom de la session : point de départ, l’Auto bascule ensuite', async ($, on) => {
+  const m = await demarrerAuto($, on, true, undefined, false)
+  await dire($, '@plume ecris')
   expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+  await dire($, 'a')
+  await dire($, 'b')
+  await dire($, BUILDER)
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
 })

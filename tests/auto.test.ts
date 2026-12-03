@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { EMPLOYES } from '../src/equipe'
 import { choisirAuto, trancherEgalite } from '../src/auto'
 
 const f = (cle: string, motsCles: string[], liberte = 'autonome') => ({ cle, motsCles, liberte }) as any
@@ -57,4 +58,23 @@ test('trancherEgalite : une cle parmi les deux, sinon null', async () => {
       throw new Error('timeout')
     }),
   ).toBeNull()
+})
+
+test('trois candidats ex aequo : tous passent à l’arbitre', async () => {
+  const f3 = [...fiches, f('c3', ['z1', 'z2', 'z3'])]
+  expect(choisirAuto('a1 a2 a3 b1 b2 b3 z1 z2 z3', f3, 'titu', libre)).toEqual({ egalite: ['a', 'b', 'c3'] })
+  let prompt = ''
+  expect(await trancherEgalite('m', ['a', 'b', 'c3'], async (p) => ((prompt = p), 'c3'))).toBe('c3')
+  expect(prompt).toContain('a ou b ou c3')
+})
+
+test('mots entiers : « contexte » ne déclenche pas « texte », « rédiger » compte une fois', () => {
+  expect(choisirAuto('rédiger le contexte', EMPLOYES, 'builder', libre)).toBeNull()
+  expect(choisirAuto('rédiger le contexte du document', EMPLOYES, 'builder', libre)).toBeNull() // rédiger + document = 2
+  expect(choisirAuto('rédiger un document du chapitre', EMPLOYES, 'builder', libre)).toEqual({ cle: 'plume' })
+})
+
+test('« réveille » ne compte pas pour le Veilleur', () => {
+  expect(choisirAuto('réveille la veille et surveiller', EMPLOYES, 'builder', libre)).toBeNull() // veille + surveiller = 2
+  expect(choisirAuto('réveille veille scraping collecter', EMPLOYES, 'builder', libre)).toEqual({ cle: 'veilleur' })
 })
