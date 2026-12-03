@@ -3,12 +3,13 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { Liberte } from '../src/fiche'
 import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
+import { choisirAuto, trancherEgalite } from '../src/auto'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
 import { ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, proc, rejouer, restaurer, reveiller, tronquer } from './actions'
+import { PANNEAU, autoActif, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { enregistrerPanneau } from './panneau'
 
@@ -31,6 +32,30 @@ function log($: Dollar, nom: string, err: unknown): void {
   } catch {
     // moteur déjà arrêté : rien à faire
   }
+}
+
+// Mode Auto : bascule vers l'employé net (ou celui que Haiku départage) par le même chemin que le clic ; rend true si elle a eu lieu.
+async function tenterAuto($: Dollar, texte: string, ancien: string | null): Promise<boolean> {
+  if (ancien === null || !(await autoActif($)) || (await read($, combo)) !== null) return false
+  const { suspendu, compteur } = await lireAutoSession($)
+  await ecrireAutoSession($, { compteur: compteur + 1 })
+  const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fsDe($), proc.vault, x.cle)))
+  const choix = choisirAuto(texte, fiches, ancien, { depuisBascule: compteur + 1, suspendu })
+  const cle =
+    choix === null
+      ? null
+      : 'cle' in choix
+        ? choix.cle
+        : await trancherEgalite(texte, choix.egalite, async (prompt) => {
+            const r = await $.model.complete({ model: 'claude-haiku-5-5', prompt, maxTokens: 10, timeoutMs: 2000 })
+            if (!r.isAnswered) throw new Error(r.reason)
+            return r.text
+          })
+  if (cle === null) return false
+  await ecrireAutoSession($, { compteur: 0 })
+  await reveiller($, cle)
+  $.ui.toast(`↪ ${employe(cle)?.nom ?? cle} prend la main · @${ancien} pour revenir`)
+  return true
 }
 
 export const register: Register = (on, options) => {
@@ -80,15 +105,25 @@ export const register: Register = (on, options) => {
       let texte = e.text
       const a = lireArobase(texte)
       if (a) {
+        await suspendreSiRemplace($)
         await reveiller($, a.cle)
         if (a.reste === '') return { drop: `${employe(a.cle)?.nom ?? a.cle} réveillé : écris la suite de ta demande.` }
         texte = a.reste
       }
       if (estAccordPublication(texte)) await update($, autorisationPublication, () => true)
+      // Avant le premier message du titulaire : la passation journalise le sortant sans ce message, qui appartient à l'entrant.
+      const bascule =
+        a === null &&
+        (await tenterAuto($, texte, await read($, titulaire)).catch((err) => {
+          log($, 'auto', err)
+          return false
+        }))
       const cle = await read($, titulaire)
       if (cle !== null) await update($, depuisReveil, (d) => (d.premierMessage === null ? { ...d, premierMessage: tronquer(texte, 100) } : d))
-      // Jamais de changement de titulaire ici : seulement une proposition que la bande affiche.
-      if ((await read($, combo)) !== null && estPassage(texte)) {
+      // Hors bascule Auto, jamais de changement de titulaire ici : seulement une proposition que la bande affiche.
+      if (bascule) {
+        // reveiller a déjà vidé la suggestion.
+      } else if ((await read($, combo)) !== null && estPassage(texte)) {
         await update($, passage, () => true)
       } else {
         const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fsDe($), proc.vault, x.cle)))

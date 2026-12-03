@@ -150,7 +150,40 @@ export async function majStatut($: Dollar): Promise<void> {
   const c = await read($, combo)
   const nomCombo = c ? COMBINAISONS.find((x) => x.id === c.id)?.nom : undefined
   const nom = cle !== null ? employe(cle)?.nom : c ? 'À toi' : undefined
-  $.ui.status(nom === undefined ? undefined : `◆ ${nom}${nomCombo ? ` · ${nomCombo}` : ''}`)
+  $.ui.status(nom === undefined ? undefined : `◆ ${nom}${nomCombo ? ` · ${nomCombo}` : ''}${(await autoActif($)) ? ((await lireAutoSession($)).suspendu ? ' · auto (pause)' : ' · auto') : ''}`)
+}
+
+// Mode Auto : réglage de la personne, gardé dans le store pour toutes les sessions (défaut : non).
+export async function autoActif($: Dollar): Promise<boolean> {
+  return (await $.store.get('auto')) === true
+}
+
+type AutoSession = { suspendu: boolean; compteur: number; t: number }
+
+// État Auto par session, dans le store comme `titulaires` : il survit à un /resume. Compteur à 3 au départ : la première bascule n'attend pas.
+export async function lireAutoSession($: Dollar): Promise<AutoSession> {
+  const tout = ((await $.store.get('autoSession')) as Record<string, AutoSession> | undefined) ?? {}
+  return tout[await $.session.id()] ?? { suspendu: false, compteur: 3, t: Date.now() }
+}
+
+export async function ecrireAutoSession($: Dollar, patch: Partial<AutoSession>): Promise<void> {
+  const sid = await $.session.id()
+  const tout = ((await $.store.get('autoSession')) as Record<string, AutoSession> | undefined) ?? {}
+  const valides = Object.fromEntries(Object.entries(tout).filter(([, v]) => Date.now() - v.t < JOURS_30))
+  valides[sid] = { ...(await lireAutoSession($)), ...patch, t: Date.now() }
+  await $.store.set('autoSession', valides)
+}
+
+// Un choix manuel qui remplace un titulaire déjà présent suspend l'Auto ; le premier choix de la session en est le point de départ.
+export async function suspendreSiRemplace($: Dollar): Promise<void> {
+  if ((await read($, titulaire)) !== null) {
+    await ecrireAutoSession($, { suspendu: true })
+  }
+}
+
+export async function basculerAuto($: Dollar): Promise<void> {
+  await $.store.set('auto', !(await autoActif($)))
+  await majStatut($)
 }
 
 export async function rafraichir($: Dollar): Promise<void> {

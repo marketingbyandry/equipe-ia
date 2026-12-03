@@ -57,7 +57,7 @@ test('clic sur la ligne Plume : titulaire Plume', async ($, on) => {
 
 test('ligne : mission, liberté restreinte, ancienneté', async ($, on) => {
   const m = brancher(on)
-  m.disque[note('Plume')] = m.disque[note('Plume')]!.replace('derniere: ""', 'derniere: "2026-12-01"')
+  m.disque[note('Plume')] = m.disque[note('Plume')]!.replace('derniere: ""', `derniere: "${new Intl.DateTimeFormat('sv-SE').format(new Date(Date.now() - 864e5))}"`)
   await demarrer($)
   const ui = await monter($, 'desktop')
   const t = (await textes(ui)).join('\n')

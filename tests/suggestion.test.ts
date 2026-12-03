@@ -35,3 +35,8 @@ test('estPassage', () => {
   expect(estPassage('ok publie')).toBe(false)
   expect(estPassage('c\'est fini pour moi')).toBe(false)
 })
+
+test('mots entiers : « contexte » ne suggere pas Plume, « rediger » compte une fois', () => {
+  expect(suggerer('rédiger le contexte', EMPLOYES, [], null)).toBeNull()
+  expect(suggerer('rédiger un document', EMPLOYES, [], null)).toBe('plume')
+})
