@@ -139,3 +139,66 @@ test('premier @nom de la session : point de départ, l’Auto bascule ensuite', 
   await dire($, BUILDER)
   expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
 })
+
+// Haiku « comprend » : le stand-in répond le JSON d'une table (clé de la table = texte contenu dans le prompt).
+const compris = (cle: string, confiance = 'haute', raison = 'demande de code') => ({ isAnswered: true, text: JSON.stringify({ cle, confiance, raison }), usage: { input_tokens: 1, output_tokens: 1 }, model: 'claude-haiku-5-5' })
+
+test('compréhension haute : bascule dès le 1er message, toast avec la raison, prompt complet', async ($, on) => {
+  const requetes: any[] = []
+  const m = await demarrerAuto($, on, true, (e) => (requetes.push(e), compris('builder')))
+  await dire($, 'premier message')
+  await dire($, 'peux-tu regarder ça ?')
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
+  expect(m.toasts.at(-1)).toBe('↪ Builder prend la main · demande de code · @plume pour revenir')
+  const r = requetes.at(-1)
+  expect(r.model).toBe('claude-haiku-5-5')
+  expect(r.timeoutMs).toBe(1500)
+  expect(r.prompt).toContain('premier message')
+  expect(r.prompt).toContain('peux-tu regarder ça ?')
+  expect(r.prompt).toContain('code, sites, déploiement, sécurité')
+})
+
+test('compréhension moyenne ou basse : pas de bascule, pas de secours', async ($, on) => {
+  const m = await demarrerAuto($, on, true, () => compris('builder', 'moyenne'))
+  await dire($, BUILDER)
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+})
+
+test('compréhension : même clé que le titulaire, cm : rien', async ($, on) => {
+  let rep = compris('plume')
+  const m = await demarrerAuto($, on, true, () => rep)
+  await dire($, 'x')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+  rep = compris('cm')
+  await dire($, 'y')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+})
+
+test('compréhension en échec (JSON invalide, clé inconnue) : secours par mots-clés', async ($, on) => {
+  let rep: any = { isAnswered: true, text: 'bof', usage: { input_tokens: 1, output_tokens: 1 }, model: 'm' }
+  const m = await demarrerAuto($, on, true, () => rep)
+  await dire($, 'a')
+  await dire($, 'b')
+  await dire($, BUILDER)
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
+  expect(m.toasts.at(-1)).toBe('↪ Builder prend la main · @plume pour revenir')
+})
+
+test('compréhension : espacement de 1 message entre deux bascules', async ($, on) => {
+  let cle = 'builder'
+  const m = await demarrerAuto($, on, true, () => compris(cle))
+  await dire($, 'un')
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
+  cle = 'createur'
+  await dire($, 'deux')
+  expect(m.statuts.at(-1)).toBe('◆ Créateur · auto')
+})
+
+test('compréhension : suspension après remplacement manuel, aucun appel modèle', async ($, on) => {
+  let appels = 0
+  const m = await demarrerAuto($, on, true, () => (appels++, compris('builder')))
+  await donner($, 'createur')
+  await dire($, 'un')
+  expect(m.statuts.at(-1)).toBe('◆ Créateur · auto (pause)')
+  expect(appels).toBe(0)
+})

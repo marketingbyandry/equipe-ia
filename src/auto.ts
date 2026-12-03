@@ -60,3 +60,40 @@ export async function trancherEgalite(message: string, cles: string[], demander:
     return null
   }
 }
+
+export interface Comprehension {
+  cle: string
+  confiance: 'haute' | 'moyenne' | 'basse'
+  raison: string
+}
+
+const premiereLigne = (t: string): string => (t.split('\n').find((l) => l.trim() !== '') ?? '').trim().slice(0, 200)
+
+// Haiku lit la demande et dit quel employé la traite ; toute erreur, clé inconnue ou JSON invalide : null (secours par mots-clés).
+export async function comprendre(
+  message: string,
+  precedent: string | null,
+  titulaire: string,
+  fiches: readonly Pick<Fiche, 'cle' | 'nom' | 'mission' | 'fiche'>[],
+  appel: (prompt: string) => Promise<string>,
+): Promise<Comprehension | null> {
+  try {
+    const equipe = fiches.map((f) => `- ${f.cle} (${f.nom}) : ${f.mission}. ${premiereLigne(f.fiche)}`).join('\n')
+    const prompt = `Équipe :\n${equipe}\n\nTitulaire actuel : ${titulaire}\nMessage précédent : ${precedent ?? '(aucun)'}\nMessage actuel : ${message}\n\nQuel employé doit traiter le message actuel ? Réponds par un JSON strict, rien d'autre : {"cle": "<clé>", "confiance": "haute|moyenne|basse", "raison": "<6 mots maximum>"}`
+    const texte = await appel(prompt)
+    const j = JSON.parse(texte.slice(texte.indexOf('{'), texte.lastIndexOf('}') + 1)) as Record<string, unknown>
+    if (typeof j.cle !== 'string' || !fiches.some((f) => f.cle === j.cle)) return null
+    if (j.confiance !== 'haute' && j.confiance !== 'moyenne' && j.confiance !== 'basse') return null
+    if (typeof j.raison !== 'string') return null
+    return { cle: j.cle, confiance: j.confiance, raison: j.raison.trim().split(/\s+/).slice(0, 6).join(' ') }
+  } catch {
+    return null
+  }
+}
+
+// Bascule seulement sur confiance haute, vers un autre employé admis, dès le message qui suit une bascule.
+export function choisirParComprehension(c: Comprehension, titulaire: string | null, fiches: readonly FicheAuto[], etat: EtatAuto): string | null {
+  if (etat.suspendu || etat.depuisBascule < 1 || titulaire === null || c.confiance !== 'haute' || c.cle === titulaire) return null
+  const f = fiches.find((x) => x.cle === c.cle)
+  return f && c.cle !== 'cm' && f.liberte !== 'demande-d-abord' ? c.cle : null
+}

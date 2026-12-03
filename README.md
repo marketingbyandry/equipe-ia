@@ -26,14 +26,16 @@ Première fois : `npx tsx scripts/creer-fiches.ts` crée les 10 notes depuis `Ag
 
 ## Mode Auto
 
-Interrupteur « Auto : oui/non » dans `/equipe` (défaut : non, retenu entre les sessions ; la barre d'état affiche `◆ Nom · auto`). Quand il est oui, le mod change de titulaire tout seul si :
+Interrupteur « Auto : oui/non » dans `/equipe` (défaut : non, retenu entre les sessions ; la barre d'état affiche `◆ Nom · auto`, ou `· auto (pause)` quand il est suspendu). Quand il est oui, le mod change de titulaire tout seul, à partir de la compréhension de ta demande :
 
-- le meilleur employé a au moins 3 mots-clés dans le message et au moins 2 de plus que le titulaire actuel ;
-- la dernière bascule date d'au moins 3 messages ;
-- il n'est ni Community manager ni à liberté `demande-d-abord` (la bande propose alors, comme avant) ;
-- aucun `@nom` n'a été écrit à la main dans la session (il suspend l'Auto jusqu'à la fin de la session), et aucune combinaison n'est en cours.
+- Haiku (`claude-haiku-5-5`, via `$.model.complete`, 1,5 s) reçoit la mission de chaque employé, le titulaire, ton message précédent et le message actuel, et répond en JSON `{cle, confiance, raison}` ;
+- bascule si la confiance est haute, que l'employé diffère du titulaire, et qu'au moins un message a été écrit depuis la dernière bascule ;
+- jamais vers le Community manager ni un employé à liberté `demande-d-abord` (la bande propose alors, comme avant) ;
+- un choix manuel (`@nom` ou clic) qui remplace un titulaire déjà présent suspend l'Auto pour la session ; le premier choix de la session en est le point de départ. Sans titulaire ou pendant une combinaison, rien ne bascule.
 
-Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · @ancien pour revenir ». En cas d'égalité entre deux candidats, Haiku (`claude-haiku-5-5`, via `$.model.complete`, 2 s) choisit ; en cas d'échec, pas de bascule. Sans titulaire, l'Auto ne bascule pas.
+Secours : si Haiku échoue (réponse invalide, clé inconnue, délai), l'ancienne règle par mots-clés s'applique (au moins 3 mots-clés, 2 de plus que le titulaire, une bascule tous les 3 messages ; égalité départagée par Haiku, sinon pas de bascule). Le message part toujours, quoi qu'il arrive.
+
+Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · raison · @ancien pour revenir ».
 
 ## Limites (v1)
 

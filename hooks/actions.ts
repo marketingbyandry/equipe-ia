@@ -158,12 +158,12 @@ export async function autoActif($: Dollar): Promise<boolean> {
   return (await $.store.get('auto')) === true
 }
 
-type AutoSession = { suspendu: boolean; compteur: number; t: number }
+type AutoSession = { suspendu: boolean; compteur: number; precedent: string | null; t: number }
 
 // État Auto par session, dans le store comme `titulaires` : il survit à un /resume. Compteur à 3 au départ : la première bascule n'attend pas.
 export async function lireAutoSession($: Dollar): Promise<AutoSession> {
   const tout = ((await $.store.get('autoSession')) as Record<string, AutoSession> | undefined) ?? {}
-  return tout[await $.session.id()] ?? { suspendu: false, compteur: 3, t: Date.now() }
+  return tout[await $.session.id()] ?? { suspendu: false, compteur: 3, precedent: null, t: Date.now() }
 }
 
 export async function ecrireAutoSession($: Dollar, patch: Partial<AutoSession>): Promise<void> {

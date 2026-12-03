@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { EMPLOYES } from '../src/equipe'
-import { choisirAuto, trancherEgalite } from '../src/auto'
+import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
 
 const f = (cle: string, motsCles: string[], liberte = 'autonome') => ({ cle, motsCles, liberte }) as any
 const fiches = [
@@ -77,4 +77,44 @@ test('mots entiers : « contexte » ne déclenche pas « texte », « rédiger �
 test('« réveille » ne compte pas pour le Veilleur', () => {
   expect(choisirAuto('réveille la veille et surveiller', EMPLOYES, 'builder', libre)).toBeNull() // veille + surveiller = 2
   expect(choisirAuto('réveille veille scraping collecter', EMPLOYES, 'builder', libre)).toEqual({ cle: 'veilleur' })
+})
+
+const complets = EMPLOYES.map((e) => ({ ...e, fiche: 'Fiche de ' + e.nom })) as any
+const json = (cle: string, confiance = 'haute', raison = 'demande de code') => JSON.stringify({ cle, confiance, raison })
+
+test('comprendre : JSON valide, prompt avec missions, titulaire et messages', async () => {
+  let prompt = ''
+  const r = await comprendre('corrige ce bug', 'ecris un texte', 'plume', complets, async (p) => ((prompt = p), json('builder')))
+  expect(r).toEqual({ cle: 'builder', confiance: 'haute', raison: 'demande de code' })
+  for (const e of EMPLOYES) expect(prompt).toContain(e.mission)
+  expect(prompt).toContain('ecris un texte')
+  expect(prompt).toContain('corrige ce bug')
+  expect(prompt).toContain('plume')
+})
+
+test('comprendre : JSON invalide, cle inconnue, confiance inconnue, echec : null', async () => {
+  const f = complets
+  for (const rep of ['bof', '{"cle":"inconnu","confiance":"haute","raison":"x"}', '{"cle":"builder","confiance":"sure","raison":"x"}', '{"cle":"builder"}']) {
+    expect(await comprendre('m', null, 'plume', f, async () => rep)).toBeNull()
+  }
+  expect(await comprendre('m', null, 'plume', f, async () => { throw new Error('timeout') })).toBeNull()
+})
+
+test('comprendre : raison limitee a 6 mots, JSON entoure de texte toleré', async () => {
+  const r = await comprendre('m', null, 'plume', complets, async () => 'Voici : ' + json('builder', 'haute', 'un deux trois quatre cinq six sept huit'))
+  expect(r?.raison).toBe('un deux trois quatre cinq six')
+})
+
+test('choisirParComprehension : haute seulement, autre que le titulaire, espacement 1, exclusions, suspension', () => {
+  const c = (cle: string, confiance: any = 'haute') => ({ cle, confiance, raison: 'r' })
+  const ok = { depuisBascule: 1, suspendu: false }
+  expect(choisirParComprehension(c('a'), 'titu', fiches, ok)).toBe('a')
+  expect(choisirParComprehension(c('a', 'moyenne'), 'titu', fiches, ok)).toBeNull()
+  expect(choisirParComprehension(c('a', 'basse'), 'titu', fiches, ok)).toBeNull()
+  expect(choisirParComprehension(c('titu'), 'titu', fiches, ok)).toBeNull()
+  expect(choisirParComprehension(c('cm'), 'titu', fiches, ok)).toBeNull()
+  expect(choisirParComprehension(c('dda'), 'titu', fiches, ok)).toBeNull()
+  expect(choisirParComprehension(c('a'), 'titu', fiches, { depuisBascule: 0, suspendu: false })).toBeNull()
+  expect(choisirParComprehension(c('a'), 'titu', fiches, { depuisBascule: 5, suspendu: true })).toBeNull()
+  expect(choisirParComprehension(c('a'), null, fiches, ok)).toBeNull()
 })

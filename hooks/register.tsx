@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { Liberte } from '../src/fiche'
 import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
-import { choisirAuto, trancherEgalite } from '../src/auto'
+import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
 import { ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
@@ -34,27 +34,31 @@ function log($: Dollar, nom: string, err: unknown): void {
   }
 }
 
-// Mode Auto : bascule vers l'employé net (ou celui que Haiku départage) par le même chemin que le clic ; rend true si elle a eu lieu.
+// Mode Auto : Haiku comprend la demande ; s'il échoue, secours par mots-clés (arbitre Haiku en cas d'égalité). Même chemin que le clic ; rend true si la bascule a eu lieu.
 async function tenterAuto($: Dollar, texte: string, ancien: string | null): Promise<boolean> {
   if (ancien === null || !(await autoActif($)) || (await read($, combo)) !== null) return false
-  const { suspendu, compteur } = await lireAutoSession($)
-  await ecrireAutoSession($, { compteur: compteur + 1 })
+  const { suspendu, compteur, precedent } = await lireAutoSession($)
+  await ecrireAutoSession($, { compteur: compteur + 1, precedent: tronquer(texte, 300) })
+  if (suspendu) return false
   const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fsDe($), proc.vault, x.cle)))
-  const choix = choisirAuto(texte, fiches, ancien, { depuisBascule: compteur + 1, suspendu })
-  const cle =
-    choix === null
-      ? null
-      : 'cle' in choix
-        ? choix.cle
-        : await trancherEgalite(texte, choix.egalite, async (prompt) => {
-            const r = await $.model.complete({ model: 'claude-haiku-5-5', prompt, maxTokens: 10, timeoutMs: 2000 })
-            if (!r.isAnswered) throw new Error(r.reason)
-            return r.text
-          })
+  const etat = { depuisBascule: compteur + 1, suspendu }
+  const demander = (maxTokens: number, timeoutMs: number) => async (prompt: string) => {
+    const r = await $.model.complete({ model: 'claude-haiku-5-5', prompt, maxTokens, timeoutMs })
+    if (!r.isAnswered) throw new Error(r.reason)
+    return r.text
+  }
+  const c = await comprendre(texte, precedent, ancien, fiches, demander(60, 1500))
+  let cle: string | null
+  if (c !== null) {
+    cle = choisirParComprehension(c, ancien, fiches, etat)
+  } else {
+    const choix = choisirAuto(texte, fiches, ancien, etat)
+    cle = choix === null ? null : 'cle' in choix ? choix.cle : await trancherEgalite(texte, choix.egalite, demander(10, 2000))
+  }
   if (cle === null) return false
   await ecrireAutoSession($, { compteur: 0 })
   await reveiller($, cle)
-  $.ui.toast(`↪ ${employe(cle)?.nom ?? cle} prend la main · @${ancien} pour revenir`)
+  $.ui.toast(`↪ ${employe(cle)?.nom ?? cle} prend la main · ${c?.raison ? c.raison + ' · ' : ''}@${ancien} pour revenir`)
   return true
 }
 
