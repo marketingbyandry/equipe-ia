@@ -29,11 +29,11 @@ Première fois : `npx tsx scripts/creer-fiches.ts` crée les 10 notes depuis `Ag
 Interrupteur « Auto : oui/non » dans `/equipe` (défaut : non, retenu entre les sessions ; la barre d'état affiche `◆ Nom · auto`, ou `· auto (pause)` quand il est suspendu). Quand il est oui, le mod change de titulaire tout seul, à partir de la compréhension de ta demande :
 
 - Haiku (`claude-haiku-5-5`, via `$.model.complete`, 1,5 s) reçoit la mission de chaque employé, le titulaire, ton message précédent et le message actuel, et répond en JSON `{cle, confiance, raison}` ;
-- bascule si la confiance est haute, que l'employé diffère du titulaire, et qu'au moins un message a été écrit depuis la dernière bascule ;
-- jamais vers le Community manager ni un employé à liberté `demande-d-abord` (la bande propose alors, comme avant) ;
+- bascule si la confiance est haute et que l'employé diffère du titulaire ; une bascule est possible à chaque message (pas d'espacement), seul le retour vers l'ancien titulaire est refusé au message qui suit une bascule (`@nom` reste possible) ;
+- jamais vers le Community manager ni un employé à liberté `demande-d-abord`, d'après la table du mod et non le frontmatter d'une fiche (la bande propose alors, comme avant) ;
 - un choix manuel (`@nom` ou clic) qui remplace un titulaire déjà présent suspend l'Auto pour la session ; le premier choix de la session en est le point de départ. Sans titulaire ou pendant une combinaison, rien ne bascule.
 
-Secours : si Haiku échoue (réponse invalide, clé inconnue, délai), l'ancienne règle par mots-clés s'applique (au moins 3 mots-clés, 2 de plus que le titulaire, une bascule tous les 3 messages ; égalité départagée par Haiku, sinon pas de bascule). Le message part toujours, quoi qu'il arrive.
+Secours : si Haiku échoue (réponse invalide, clé inconnue, délai), l'ancienne règle par mots-clés s'applique (au moins 3 mots-clés, 2 de plus que le titulaire, une bascule tous les 3 messages ; égalité départagée par Haiku, sinon pas de bascule). Le message part toujours, quoi qu'il arrive. Ton message précédent, envoyé à Haiku comme contexte, est gardé dans le store pour la session et effacé à sa fin.
 
 Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · raison · @ancien pour revenir ».
 

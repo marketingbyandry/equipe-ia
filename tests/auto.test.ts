@@ -8,7 +8,6 @@ const fiches = [
   f('a', ['a1', 'a2', 'a3', 'a4', 'a5']),
   f('b', ['b1', 'b2', 'b3', 'b4', 'b5']),
   f('cm', ['c1', 'c2', 'c3', 'c4']),
-  f('dda', ['d1', 'd2', 'd3', 'd4'], 'demande-d-abord'),
 ]
 const libre = { depuisBascule: 3, suspendu: false }
 
@@ -31,9 +30,8 @@ test('anti va-et-vient : pas avant 3 messages depuis la derniere bascule', () =>
   expect(choisirAuto('a1 a2 a3', fiches, 'titu', { depuisBascule: 3, suspendu: false })).toEqual({ cle: 'a' })
 })
 
-test('jamais vers cm ni vers un employe demande-d-abord', () => {
+test('jamais vers cm (table EMPLOYES, pas le frontmatter : sa fiche dit autonome)', () => {
   expect(choisirAuto('c1 c2 c3 c4', fiches, 'titu', libre)).toBeNull()
-  expect(choisirAuto('d1 d2 d3 d4', fiches, 'titu', libre)).toBeNull()
 })
 
 test('auto suspendu : rien', () => {
@@ -105,16 +103,22 @@ test('comprendre : raison limitee a 6 mots, JSON entoure de texte toleré', asyn
   expect(r?.raison).toBe('un deux trois quatre cinq six')
 })
 
-test('choisirParComprehension : haute seulement, autre que le titulaire, espacement 1, exclusions, suspension', () => {
+test('choisirParComprehension : haute seulement, autre que le titulaire, exclusions codées en dur, suspension, retour interdit', () => {
   const c = (cle: string, confiance: any = 'haute') => ({ cle, confiance, raison: 'r' })
-  const ok = { depuisBascule: 1, suspendu: false }
-  expect(choisirParComprehension(c('a'), 'titu', fiches, ok)).toBe('a')
-  expect(choisirParComprehension(c('a', 'moyenne'), 'titu', fiches, ok)).toBeNull()
-  expect(choisirParComprehension(c('a', 'basse'), 'titu', fiches, ok)).toBeNull()
-  expect(choisirParComprehension(c('titu'), 'titu', fiches, ok)).toBeNull()
-  expect(choisirParComprehension(c('cm'), 'titu', fiches, ok)).toBeNull()
-  expect(choisirParComprehension(c('dda'), 'titu', fiches, ok)).toBeNull()
-  expect(choisirParComprehension(c('a'), 'titu', fiches, { depuisBascule: 0, suspendu: false })).toBeNull()
-  expect(choisirParComprehension(c('a'), 'titu', fiches, { depuisBascule: 5, suspendu: true })).toBeNull()
-  expect(choisirParComprehension(c('a'), null, fiches, ok)).toBeNull()
+  const ok = { suspendu: false, retourInterdit: null }
+  expect(choisirParComprehension(c('a'), 'titu', ok)).toBe('a')
+  expect(choisirParComprehension(c('a', 'moyenne'), 'titu', ok)).toBeNull()
+  expect(choisirParComprehension(c('a', 'basse'), 'titu', ok)).toBeNull()
+  expect(choisirParComprehension(c('titu'), 'titu', ok)).toBeNull()
+  expect(choisirParComprehension(c('cm'), 'titu', ok)).toBeNull() // même si la fiche dit liberte: autonome
+  expect(choisirParComprehension(c('a'), 'titu', { suspendu: true, retourInterdit: null })).toBeNull()
+  expect(choisirParComprehension(c('a'), null, ok)).toBeNull()
+  // Juste après une bascule : pas de retour vers l'ancien titulaire, mais bascule possible vers un autre.
+  expect(choisirParComprehension(c('plume'), 'builder', { suspendu: false, retourInterdit: 'plume' })).toBeNull()
+  expect(choisirParComprehension(c('createur'), 'builder', { suspendu: false, retourInterdit: 'plume' })).toBe('createur')
+})
+
+test('comprendre : raison nettoyée (@, sauts de ligne, caractères de contrôle)', async () => {
+  const r = await comprendre('m', null, 'plume', complets, async () => json('builder', 'haute', '@plume\nmerci\u0007 bien'))
+  expect(r?.raison).toBe('plume merci bien')
 })

@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { aujourdhui, brancher, demarrer, dire, note } from './moteur'
+import { aujourdhui, brancher, demarrer, dire, fin, note } from './moteur'
 
 const PANE = {
   plugin: 'equipe-ia',
@@ -201,4 +201,49 @@ test('compréhension : suspension après remplacement manuel, aucun appel modèl
   await dire($, 'un')
   expect(m.statuts.at(-1)).toBe('◆ Créateur · auto (pause)')
   expect(appels).toBe(0)
+})
+
+test('retour vers l’ancien titulaire interdit au message qui suit la bascule, permis ensuite', async ($, on) => {
+  let cle = 'builder'
+  const m = await demarrerAuto($, on, true, () => compris(cle))
+  await dire($, 'un')
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
+  cle = 'plume'
+  await dire($, 'deux')
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
+  await dire($, 'trois')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+})
+
+test('toast : la raison est nettoyée', async ($, on) => {
+  const m = await demarrerAuto($, on, true, () => compris('builder', 'haute', '@chef\nfais\u0007 ça'))
+  await dire($, 'un')
+  expect(m.toasts.at(-1)).toBe('↪ Builder prend la main · chef fais ça · @plume pour revenir')
+})
+
+test('Haiku haute vers cm : pas de bascule, la bande propose Community manager', async ($, on) => {
+  const m = await demarrerAuto($, on, true, () => compris('cm'))
+  await dire($, 'publier post instagram linkedin')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+  const ui = await $.ui.mount({ plugin: 'equipe-ia', component: 'AbovePrompt', requestId: 'bande', surface: 'desktop', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, bodyColumns: 80, scroll: { offset: 0, bodyRows: 5 }, view: {} } })
+  expect((await ui.find({ key: 'reveiller' }))).toBeDefined()
+  await ui.unmount()
+})
+
+test('Haiku expire : le secours par mots-clés bascule', async ($, on) => {
+  const m = await demarrerAuto($, on, true, () => ({ isAnswered: false, reason: 'aborted' }))
+  await dire($, 'a')
+  await dire($, 'b')
+  await dire($, BUILDER)
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
+})
+
+test('le message précédent est mis à jour après un @nom, et effacé à la fin de la session', async ($, on) => {
+  const requetes: any[] = []
+  const m = await demarrerAuto($, on, true, (e) => (requetes.push(e), compris('plume')), false)
+  await dire($, '@plume début du travail')
+  await dire($, 'suite')
+  expect(requetes.at(-1).prompt).toContain('Message précédent : début du travail')
+  await fin($)
+  expect((m.store.get('autoSession') as any).s1.precedent).toBeNull()
 })
