@@ -150,7 +150,17 @@ export async function majStatut($: Dollar): Promise<void> {
   const c = await read($, combo)
   const nomCombo = c ? COMBINAISONS.find((x) => x.id === c.id)?.nom : undefined
   const nom = cle !== null ? employe(cle)?.nom : c ? 'À toi' : undefined
-  $.ui.status(nom === undefined ? undefined : `◆ ${nom}${nomCombo ? ` · ${nomCombo}` : ''}`)
+  $.ui.status(nom === undefined ? undefined : `◆ ${nom}${nomCombo ? ` · ${nomCombo}` : ''}${(await autoActif($)) ? ' · auto' : ''}`)
+}
+
+// Mode Auto : réglage de la personne, gardé dans le store pour toutes les sessions (défaut : non).
+export async function autoActif($: Dollar): Promise<boolean> {
+  return (await $.store.get('auto')) === true
+}
+
+export async function basculerAuto($: Dollar): Promise<void> {
+  await $.store.set('auto', !(await autoActif($)))
+  await majStatut($)
 }
 
 export async function rafraichir($: Dollar): Promise<void> {

@@ -24,6 +24,17 @@ Première fois : `npx tsx scripts/creer-fiches.ts` crée les 10 notes depuis `Ag
 - Journal automatique : une ligne datée à la fin de la session, au changement de titulaire (avec « passation → »), et à chaque délégation à un sous-agent.
 - Community manager : toute publication est refusée tant que tu n'as pas cliqué « Autoriser une publication » ou écrit « ok publie » (un seul appel). Veilleur : lecture seule. Maintenance : avertissement avant une commande destructrice.
 
+## Mode Auto
+
+Interrupteur « Auto : oui/non » dans `/equipe` (défaut : non, retenu entre les sessions ; la barre d'état affiche `◆ Nom · auto`). Quand il est oui, le mod change de titulaire tout seul si :
+
+- le meilleur employé a au moins 3 mots-clés dans le message et au moins 2 de plus que le titulaire actuel ;
+- la dernière bascule date d'au moins 3 messages ;
+- il n'est ni Community manager ni à liberté `demande-d-abord` (la bande propose alors, comme avant) ;
+- aucun `@nom` n'a été écrit à la main dans la session (il suspend l'Auto jusqu'à la fin de la session), et aucune combinaison n'est en cours.
+
+Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · @ancien pour revenir ». En cas d'égalité entre deux candidats, Haiku (`claude-haiku-5-5`, via `$.model.complete`, 4 s) choisit ; en cas d'échec, pas de bascule. Sans titulaire, l'Auto ne bascule pas.
+
 ## Limites (v1)
 
 - Au milieu d'une conversation, la section de réveil est jointe au premier message qui suit le réveil ; elle est aussi ajoutée au prompt système à chaque composition, relue dans la note (une nouvelle ligne de journal du titulaire peut donc modifier ce prompt).

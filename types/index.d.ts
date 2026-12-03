@@ -26,6 +26,9 @@ declare module 'claude-code' {
       onglet: string
       // Compteur incrémenté après chaque action du panneau : il force le nouveau rendu.
       rev: number
+      // Mode Auto : un @nom manuel l'a suspendu pour la session ; messages écrits depuis la dernière bascule.
+      autoSuspendu: boolean
+      autoCompteur: number
     }
   }
 }

@@ -5,7 +5,7 @@ import { anciennete, compterRestes } from '../src/affichage'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { chaine, nomDe } from '../src/reveil'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, aujourdhui, demarrerCombo, employe, fsDe, passer, proc, rafraichir, reveiller } from './actions'
+import { PANNEAU, aujourdhui, autoActif, basculerAuto, demarrerCombo, employe, fsDe, passer, proc, rafraichir, reveiller } from './actions'
 import type { Dollar } from './actions'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -61,6 +61,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     const restes = await restesJarvis($)
     const aujourd = aujourdhui()
     const ongletCourant = await read($, onglet)
+    const auto = await autoActif($)
 
     const ligne = (i: number) => {
       const emp = EMPLOYES[i]!
@@ -89,6 +90,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
         {actif?.liberte === 'demande-d-abord' && (
           <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => update($, autorisationPublication, () => true).then(() => undefined))} />
         )}
+        <Button key="auto" label={`Auto : ${auto ? 'oui' : 'non'}`} variant={auto ? 'primary' : undefined} onPress={() => agir($, 'auto', () => basculerAuto($))} />
         <Box>
           <Button key="onglet-employes" label="Employés" variant={ongletCourant === 'employes' ? 'primary' : undefined} onPress={() => agir($, 'onglet', () => update($, onglet, () => 'employes').then(() => undefined))} />
           <Button key="onglet-combinaisons" label="Combinaisons" variant={ongletCourant === 'combinaisons' ? 'primary' : undefined} onPress={() => agir($, 'onglet', () => update($, onglet, () => 'combinaisons').then(() => undefined))} />
