@@ -33,7 +33,7 @@ Interrupteur « Auto : oui/non » dans `/equipe` (défaut : non, retenu entre le
 - il n'est ni Community manager ni à liberté `demande-d-abord` (la bande propose alors, comme avant) ;
 - aucun `@nom` n'a été écrit à la main dans la session (il suspend l'Auto jusqu'à la fin de la session), et aucune combinaison n'est en cours.
 
-Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · @ancien pour revenir ». En cas d'égalité entre deux candidats, Haiku (`claude-haiku-5-5`, via `$.model.complete`, 4 s) choisit ; en cas d'échec, pas de bascule. Sans titulaire, l'Auto ne bascule pas.
+Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · @ancien pour revenir ». En cas d'égalité entre deux candidats, Haiku (`claude-haiku-5-5`, via `$.model.complete`, 2 s) choisit ; en cas d'échec, pas de bascule. Sans titulaire, l'Auto ne bascule pas.
 
 ## Limites (v1)
 

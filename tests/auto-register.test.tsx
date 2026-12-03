@@ -12,10 +12,12 @@ const PANE = {
 const BUILDER = 'bug code api'
 const CREATEUR = 'maquette visuel logo'
 
-async function demarrerAuto($: any, on: any, auto = true, haiku?: (e: any) => unknown) {
+async function demarrerAuto($: any, on: any, auto = true, haiku?: (e: any) => unknown, plume = true) {
   const m = brancher(on)
   if (haiku) on('model.complete', (_: any, e: any) => ({ value: haiku(e) }))
   if (auto) m.store.set('auto', true)
+  // Titulaire Plume restauré comme à la reprise d'une session : ni clic ni @nom, donc l'Auto n'est pas suspendu.
+  if (plume) m.store.set('titulaires', { s1: { cle: 'plume', t: Date.now() } })
   await demarrer($)
   return m
 }
@@ -29,7 +31,6 @@ async function donner($: any, cle: string) {
 
 test('auto : bascule Plume -> Builder, journal du sortant avant le réveil, toast', async ($, on) => {
   const m = await demarrerAuto($, on)
-  await donner($, 'plume')
   await dire($, 'suite')
   const ordre: string[] = []
   m.avant = (cible) => {
@@ -47,7 +48,6 @@ test('auto : bascule Plume -> Builder, journal du sortant avant le réveil, toas
 
 test('auto désactivé (défaut) : pas de bascule, suggestion seulement', async ($, on) => {
   const m = await demarrerAuto($, on, false)
-  await donner($, 'plume')
   await dire($, 'suite')
   await dire($, BUILDER)
   expect(m.statuts.at(-1)).toBe('◆ Plume')
@@ -55,7 +55,6 @@ test('auto désactivé (défaut) : pas de bascule, suggestion seulement', async 
 
 test('anti va-et-vient : pas de seconde bascule dans les 3 messages', async ($, on) => {
   const m = await demarrerAuto($, on)
-  await donner($, 'plume')
   await dire($, 'suite')
   await dire($, BUILDER)
   expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
@@ -68,7 +67,6 @@ test('anti va-et-vient : pas de seconde bascule dans les 3 messages', async ($, 
 
 test('cm : jamais de bascule, la bande propose', async ($, on) => {
   const m = await demarrerAuto($, on)
-  await donner($, 'plume')
   await dire($, 'suite')
   await dire($, 'publier post instagram linkedin')
   expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
@@ -76,7 +74,6 @@ test('cm : jamais de bascule, la bande propose', async ($, on) => {
 
 test('@nom à la main : auto suspendu pour la session', async ($, on) => {
   const m = await demarrerAuto($, on)
-  await donner($, 'plume')
   await dire($, 'a')
   await dire($, 'b')
   await dire($, 'c')
@@ -96,7 +93,6 @@ test('égalité : l’arbitre Haiku tranche', async ($, on) => {
     requete = e
     return { isAnswered: true, text: 'createur', usage: { input_tokens: 1, output_tokens: 1 }, model: 'claude-haiku-5-5' }
   })
-  await donner($, 'plume')
   await dire($, 'suite')
   await dire($, `${BUILDER} ${CREATEUR}`)
   expect(requete.model).toBe('claude-haiku-5-5')
@@ -105,7 +101,6 @@ test('égalité : l’arbitre Haiku tranche', async ($, on) => {
 
 test('égalité : arbitre en échec, pas de bascule', async ($, on) => {
   const m = await demarrerAuto($, on, true, () => ({ isAnswered: false, reason: 'api-error', status: 500, error: 'boom' }))
-  await donner($, 'plume')
   await dire($, 'suite')
   await dire($, `${BUILDER} ${CREATEUR}`)
   expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
@@ -121,4 +116,14 @@ test('panneau : interrupteur Auto, persistant dans le store', async ($, on) => {
   await ui.press({ key: 'auto' })
   expect(m.store.get('auto')).toBe(false)
   await ui.unmount()
+})
+
+test('clic manuel sur un employé : auto suspendu pour la session', async ($, on) => {
+  const m = await demarrerAuto($, on, true, undefined, false)
+  await donner($, 'plume')
+  await dire($, 'a')
+  await dire($, 'b')
+  await dire($, 'c')
+  await dire($, BUILDER)
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
 })

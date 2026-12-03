@@ -49,7 +49,7 @@ async function tenterAuto($: Dollar, texte: string, ancien: string | null): Prom
       : 'cle' in choix
         ? choix.cle
         : await trancherEgalite(texte, choix.egalite, async (prompt) => {
-            const r = await $.model.complete({ model: 'claude-haiku-5-5', prompt, maxTokens: 10, timeoutMs: 4000 })
+            const r = await $.model.complete({ model: 'claude-haiku-5-5', prompt, maxTokens: 10, timeoutMs: 2000 })
             if (!r.isAnswered) throw new Error(r.reason)
             return r.text
           })
