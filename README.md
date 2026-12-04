@@ -28,7 +28,7 @@ Première fois : `npx tsx scripts/creer-fiches.ts` crée les 10 notes depuis `Ag
 
 Interrupteur « Auto : oui/non » dans `/equipe` (défaut : non, retenu entre les sessions ; la barre d'état affiche `◆ Nom · auto`, ou `· auto (pause)` quand il est suspendu). Quand il est oui, le mod change de titulaire tout seul, à partir de la compréhension de ta demande :
 
-- Haiku (`claude-haiku-5-5`, via `$.model.complete`, 1,5 s) reçoit la mission de chaque employé, le titulaire, ton message précédent et le message actuel, et répond en JSON `{cle, confiance, raison}` ;
+- Haiku (`claude-haiku-5-5`, via `$.model.complete`, 2,5 s) reçoit la mission de chaque employé, le titulaire, ton message précédent et le message actuel, et répond en JSON `{cle, confiance, raison}` ;
 - bascule si la confiance est haute et que l'employé diffère du titulaire ; une bascule est possible à chaque message (pas d'espacement), seul le retour vers l'ancien titulaire est refusé au message qui suit une bascule (`@nom` reste possible) ;
 - jamais vers le Community manager ni un employé à liberté `demande-d-abord`, d'après la table du mod et non le frontmatter d'une fiche (la bande propose alors, comme avant) ;
 - un choix manuel (`@nom` ou clic) qui remplace un titulaire déjà présent suspend l'Auto pour la session ; le premier choix de la session en est le point de départ. Sans titulaire, Haiku est quand même appelé (titulaire « aucun ») et réveille l'employé choisi (toast sans « @ancien pour revenir »), sans secours par mots-clés : la bande de suggestion suffit. Pendant une combinaison, rien ne bascule ; un `@nom` dans le même message gagne toujours.
