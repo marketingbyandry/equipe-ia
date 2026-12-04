@@ -148,4 +148,8 @@ export const derniereCommande = (m: Moteur) => m.appels.at(-1).command as string
 
 
 export const OUTIL = 'mcp__equipe-ia__demander_a'
-export const demanderA = ($: any, input: Record<string, unknown>, agentId?: string) => $.tool.call({ tool: OUTIL, ...input, ...(agentId ? { agentId } : {}) })
+// Un refus au tool.run revient en erreur avec son texte : on le relit comme un `deny`.
+export const demanderA = async ($: any, input: Record<string, unknown>, agentId?: string) => {
+  const r = await $.tool.call({ tool: OUTIL, ...input, ...(agentId ? { agentId } : {}) })
+  return r.deny === undefined && r.isError === true ? { ...r, deny: r.text } : r
+}

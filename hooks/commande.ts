@@ -31,7 +31,7 @@ export const SPEC_OUTIL = {
 } as const
 
 export function enregistrerCommande(on: Parameters<Register>[0]): void {
-  on('tool.call', { tool: OUTIL }, async ($, e) => {
+  on('tool.run', { tool: OUTIL }, async ($, e) => {
     let description = ''
     let agentId: string | undefined
     try {
