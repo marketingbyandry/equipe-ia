@@ -107,3 +107,13 @@ test('sous-agent appelé : le refus nomme le cas (publication, dépense de créd
   expect(pub).toContain('« ok publie »')
   expect(decider({ ...base, outil: 'mcp__claude_ai_Arcads__arcads_generate_video_kling_30', autorisationPublication: true })).toEqual({})
 })
+
+test('sous-agent appelé : ElevenLabs, Arcads et Raylight demandent l’accord sauf en lecture ; Agent refusé', () => {
+  const base = { liberte: 'autonome', cle: 'createur', autorisationPublication: false, enSousAgent: true } as const
+  for (const outil of ['mcp__claude_ai_ElevenLabs__creative_generate_image', 'mcp__claude_ai_ElevenLabs__creative_create_flow', 'mcp__claude_ai_Arcads__arcads_clone_voice', 'mcp__claude_ai_Raylight__apply_edits', 'mcp__claude_ai_Raylight__export_video'])
+    expect(decider({ ...base, outil }).refuser).toContain('Dépense de crédits')
+  for (const outil of ['mcp__claude_ai_ElevenLabs__creative_get_flow_run_status', 'mcp__claude_ai_ElevenLabs__creative_list_voices', 'mcp__claude_ai_Arcads__arcads_view_frame', 'mcp__claude_ai_Arcads__arcads_probe_media', 'mcp__claude_ai_Arcads__arcads_show_video_templates', 'mcp__claude_ai_Raylight__search_docs', 'mcp__claude_ai_Raylight__read_docs'])
+    expect(decider({ ...base, outil })).toEqual({})
+  expect(decider({ ...base, outil: 'Agent' }).refuser).toContain('Un seul niveau')
+  expect(decider({ ...base, outil: 'Agent', enSousAgent: false })).toEqual({})
+})

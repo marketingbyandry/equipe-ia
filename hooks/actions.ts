@@ -32,19 +32,24 @@ export const proc = {
   vault: '',
   projet: '',
   aPrevenu: false,
-  // Commande interne : description du sous-agent en cours -> clé de l'employé appelé.
+  // Commande interne : description unique d'un appel en cours -> clé de l'employé appelé.
   appeles: new Map<string, string>(),
+  // Id de sous-agent -> clé : un sous-agent appelé le reste tant qu'il vit (même après un délai dépassé).
+  agents: new Map<string, string>(),
+  // Sous-agents dont le rendu n'est plus attendu : tout leur est refusé.
+  expires: new Set<string>(),
+  numero: 0,
   // Rendus attendus (par id de sous-agent), et rendus arrivés avant l'attente.
   attentes: new Map<string, (rendu: string | null) => void>(),
   arrivees: new Map<string, string | null>(),
 }
 
-// Au turn.complete d'un sous-agent : réveille demander_a qui l'attend, ou garde le rendu s'il arrive avant l'attente.
-// `null` : le délai est dépassé.
+// Au turn.complete d'un sous-agent : réveille demander_a qui l'attend, ou garde le rendu s'il arrive avant l'attente (seulement si un appel est en cours).
+// `null` : le délai est dépassé ou le tour est interrompu.
 export function livrerRendu(agentId: string, rendu: string | null): void {
   const attente = proc.attentes.get(agentId)
   if (attente) attente(rendu)
-  else proc.arrivees.set(agentId, rendu)
+  else if (proc.appeles.size > 0) proc.arrivees.set(agentId, rendu)
 }
 
 export function attendreRendu(agentId: string): Promise<string | null> {
@@ -53,11 +58,24 @@ export function attendreRendu(agentId: string): Promise<string | null> {
   return new Promise((ok) => proc.attentes.set(agentId, ok))
 }
 
-// Employé appelé dont `agentId` est le sous-agent (null : pas un des nôtres) ; le moteur ne donne l'id qu'à la fin, la liste des agents le relie à la description.
+// Fin ou interruption du tour principal : plus rien n'est attendu.
+export function purgerAttentes(): void {
+  for (const attente of [...proc.attentes.values()]) attente(null)
+  proc.arrivees.clear()
+}
+
+// Employé appelé dont `agentId` est le sous-agent (null : pas un des nôtres) ; le moteur ne donne l'id qu'à la fin, la liste des agents le relie à la description unique de l'appel.
+// Lève si la liste est illisible : l'appelant refuse alors, il ne laisse pas passer.
 export async function cleAppele($: Dollar, agentId: string | undefined): Promise<string | null> {
-  if (agentId === undefined || proc.appeles.size === 0) return null
+  if (agentId === undefined) return null
+  const connu = proc.agents.get(agentId)
+  if (connu !== undefined) return connu
+  if (proc.appeles.size === 0) return null
   const info = (await $.agent.list()).find((a) => a.id === agentId)
-  return (info && proc.appeles.get(info.description)) ?? null
+  const cle = info && proc.appeles.get(info.description)
+  if (cle === undefined) return null
+  proc.agents.set(agentId, cle)
+  return cle
 }
 
 export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())

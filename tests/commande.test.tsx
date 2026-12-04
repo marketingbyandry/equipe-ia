@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { OUTIL, brancher, composer, demanderA, demarrer, dire, note } from './moteur'
+import { OUTIL, brancher, composer, demanderA, demarrer, dire, note, reponse } from './moteur'
 
 const PANE = {
   plugin: 'equipe-ia',
@@ -165,5 +165,103 @@ test('rendu qui n’arrive pas en 10 min : résultat clair, ligne « en cours »
   expect(await textes()).not.toContain('en cours')
   expect(m.appels.some((a: any) => a.tool === 'TaskStop' && a.task_id === 'ag1')).toBe(true)
   expect(m.disque[note('Créateur')]).not.toContain('rendu pour')
+  await ui.unmount()
+})
+
+for (const n of [4, 5]) {
+  test(`appels parallèles : ${n} appels en même temps, seulement 3 passent`, async ($, on) => {
+    const m = await demarrerCommande($, on)
+    const rs = await Promise.all(Array.from({ length: n }, (_, i) => demanderA($, { employe: 'createur', demande: 'p' + i })))
+    expect(rs.filter((r: any) => r.deny === undefined)).toHaveLength(3)
+    expect(rs.filter((r: any) => r.deny !== undefined && r.deny.includes('3 appels'))).toHaveLength(n - 3)
+    expect(m.spawns).toHaveLength(3)
+  })
+}
+
+test('deux appels parallèles au même employé, demandes au même début : chacun son rendu et son garde-fou', async ($, on) => {
+  const debut = 'x'.repeat(70)
+  const refus: Record<string, any> = {}
+  const m = brancher(on)
+  m.surSpawn = async (id, e) => {
+    const lettre = e.prompt.includes(debut + 'A') ? 'A' : 'B'
+    refus[lettre] = (await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: id })).deny
+    return 'rendu ' + lettre
+  }
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const [a, b] = await Promise.all([demanderA($, { employe: 'createur', demande: debut + 'A' }), demanderA($, { employe: 'createur', demande: debut + 'B' })])
+  expect(a.text ?? a.result).toContain('rendu A')
+  expect(b.text ?? b.result).toContain('rendu B')
+  expect(refus.A).toContain('Publication')
+  expect(refus.B).toContain('Publication')
+  expect(new Set(m.spawns.map((s: any) => s.description)).size).toBe(2)
+})
+
+test('délai dépassé : l’agent reste appelé, tout lui est refusé', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = () => new Promise<string>(() => undefined)
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(10 * 60 * 1000 + 1)
+  await appel
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: 'ag1' })).deny).toContain('plus attendu')
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag1' })).deny).toContain('plus attendu')
+})
+
+test('erreur dans le contrôle d’un sous-agent appelé : refus, pas de passage', async ($, on) => {
+  const m = brancher(on)
+  let verdict: any
+  m.surSpawn = async () => {
+    m.agentsEnPanne = true
+    verdict = (await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-inconnu' })).deny
+    return RENDU
+  }
+  await demarrer($)
+  await dire($, '@builder travaille')
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(verdict).toContain('refusé par prudence')
+})
+
+test('Agent refusé dans le sous-agent appelé ; Raylight non lecture demande l’accord', async ($, on) => {
+  const v: any[] = []
+  await demarrerCommande($, on, 'builder', async (id) => {
+    v.push((await $.tool.call({ tool: 'Agent', subagent_type: 'Explore', description: 'x', prompt: 'x', agentId: id })).deny)
+    v.push((await $.tool.call({ tool: 'mcp__claude_ai_Raylight__apply_edits', agentId: id })).deny)
+    v.push((await $.tool.call({ tool: 'mcp__claude_ai_Raylight__get_project_overview', agentId: id })).deny)
+  })
+  await demanderA($, { employe: 'createur', demande: 'montage' })
+  expect(v[0]).toContain('Un seul niveau')
+  expect(v[1]).toContain('Dépense de crédits')
+  expect(v[2]).toBeUndefined()
+})
+
+test('l’accord « ok publie » ne vaut que pour le tour : fin de tour, il est périmé', async ($, on) => {
+  const v: any[] = []
+  const m = await demarrerCommande($, on)
+  await dire($, 'ok publie')
+  await reponse($, 'fait')
+  m.surSpawn = async (id) => {
+    v.push((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image', agentId: id })).deny)
+    return RENDU
+  }
+  await demanderA($, { employe: 'createur', demande: 'visuel' })
+  expect(v[0]).toContain('Dépense de crédits')
+})
+
+test('tour principal interrompu : l’attente est purgée, la ligne « en cours » part', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = () => new Promise<string>(() => undefined)
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const ui = await $.ui.mount(PANE)
+  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(1000)
+  expect(await textes()).toContain('en cours')
+  await reponse($, 'interrompu')
+  const r = await appel
+  expect(r.text ?? r.result).toContain("n'a pas rendu à temps")
+  expect(await textes()).not.toContain('en cours')
   await ui.unmount()
 })

@@ -9,7 +9,7 @@ import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/jou
 import { ajouterTrailer, decider, estAccordPublication, estDepense, estPublication, plusStricte } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, livrerRendu, proc, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, livrerRendu, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { SPEC_OUTIL, enregistrerCommande } from './commande'
 import { enregistrerPanneau } from './panneau'
@@ -25,6 +25,7 @@ const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, nul
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
+const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
 const panneauOuvert = atom({ plugin: 'equipe-ia', key: 'panneauOuvert' } as const, false)
 
@@ -172,6 +173,7 @@ export const register: Register = (on, options) => {
     let description = ''
     let par = 'Antoine'
     try {
+      if (e.agentId !== undefined && proc.expires.has(e.agentId)) return { deny: "Cet employé appelé n'est plus attendu (délai dépassé) : aucune action permise." }
       // Un sous-agent appelé par demander_a agit sous la liberté de l'appelé (la plus stricte de la table et de sa fiche), pas du titulaire.
       const cleDeLAppele = (await cleAppele($, e.agentId)) ?? undefined
       const emp = employe(cleDeLAppele ?? (await read($, titulaire)))
@@ -200,6 +202,8 @@ export const register: Register = (on, options) => {
       }
     } catch (err) {
       log($, 'tool.call', err)
+      // Un doute sur un sous-agent appelé : on refuse, on ne laisse pas passer.
+      if (e.agentId !== undefined && (proc.appeles.size > 0 || proc.agents.size > 0)) return { deny: 'Contrôle de liberté impossible pour ce sous-agent appelé : refusé par prudence.' }
     }
     const ran = await next(sortant)
     try {
@@ -240,6 +244,15 @@ export const register: Register = (on, options) => {
         if (fait !== null) await update($, depuisReveil, (d) => ({ ...d, fait }))
       } catch (err) {
         log($, 'turn.complete', err)
+      }
+      // Fin (ou interruption) du tour : l'accord d'Antoine ne vaut que pour ce tour, plus rien n'est attendu d'un employé appelé, les lignes « en cours » partent.
+      try {
+        await update($, autorisationPublication, () => false)
+        purgerAttentes()
+        await update($, enCours, () => [])
+        await rafraichir($)
+      } catch (err) {
+        log($, 'turn.complete/purge', err)
       }
     }
     return next(e)

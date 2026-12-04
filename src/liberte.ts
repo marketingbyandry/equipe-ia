@@ -30,11 +30,15 @@ const parNom = (outil: string, noms: string[], prefixes: string[]) => noms.inclu
 
 export const estPublication = (outil: string): boolean => parNom(outil, PUBLICATION, PUBLICATION_PREFIXES)
 
-// Outils de génération payants (crédits) : dans un sous-agent appelé, ils demandent l'accord d'Antoine comme une publication.
-const DEPENSE_PREFIXES = ['mcp__claude_ai_ElevenLabs__creative_generate_', 'mcp__claude_ai_Arcads__arcads_generate_']
-export const estDepense = (outil: string): boolean => DEPENSE_PREFIXES.some((p) => outil.startsWith(p))
+// Serveurs payants : dans un sous-agent appelé, tout outil qui n'est pas en lecture (nom contenant get_, list_, search, view_, probe, show_ ou read_) demande l'accord d'Antoine comme une publication.
+const DEPENSE_SERVEURS = ['mcp__claude_ai_ElevenLabs__', 'mcp__claude_ai_Arcads__', 'mcp__claude_ai_Raylight__']
+const LECTURE = /get_|list_|search|view_|probe|show_|read_/
+export const estDepense = (outil: string): boolean => DEPENSE_SERVEURS.some((p) => outil.startsWith(p) && !LECTURE.test(outil.slice(p.length)))
+
+export const REFUS_AGENT_SOUS_AGENT = 'Un seul niveau : un employé appelé ne lance pas de sous-agent (outil Agent refusé).'
 
 export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; autorisationPublication: boolean; enSousAgent?: boolean }): Decision {
+  if (o.enSousAgent && o.outil === 'Agent') return { refuser: REFUS_AGENT_SOUS_AGENT }
   if (o.enSousAgent && !o.autorisationPublication) {
     if (estPublication(o.outil)) return { refuser: REFUS_PUBLICATION_SOUS_AGENT }
     if (estDepense(o.outil)) return { refuser: REFUS_DEPENSE_SOUS_AGENT }

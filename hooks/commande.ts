@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
-import { ligneRendu, promptAppele, verifierAppel } from '../src/commande'
+import { MAX_APPELS, REFUS_LIMITE, ligneRendu, promptAppele, verifierAppel } from '../src/commande'
 import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
@@ -36,12 +36,18 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
     let agentId: string | undefined
     try {
       const demandeur = await read($, titulaire)
-      const refus = verifierAppel({ appelant: demandeur, employe: e.employe, demande: e.demande, enSousAgent: e.agentId !== undefined, appelsDeja: await read($, appelsInternes) })
+      const refus = verifierAppel({ appelant: demandeur, employe: e.employe, demande: e.demande, enSousAgent: e.agentId !== undefined })
       if (refus !== null) return { deny: refus }
       const cle = String(e.employe)
       const demande = String(e.demande).trim()
       const contexte = typeof e.contexte === 'string' ? e.contexte.trim() : ''
-      await update($, appelsInternes, (n) => n + 1)
+      // Contrôle et consommation dans le même callback : des appels parallèles ne dépassent pas la limite.
+      let depasse = false
+      await update($, appelsInternes, (n) => {
+        depasse = n >= MAX_APPELS
+        return depasse ? n : n + 1
+      })
+      if (depasse) return { deny: REFUS_LIMITE }
       const nomDemandeur = employe(demandeur)?.nom ?? String(demandeur)
       const appele = employe(cle)!
       const courte = tronquer(demande.replace(/\s+/g, ' '), 60)
@@ -53,18 +59,20 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
         const f = await lireFiche(fsDe($), proc.vault, cle)
         const section = construireSection({ ...f, liberte: plusStricte(appele.liberte, f.liberte) })
         // La description sert de clé : le moteur ne donne l'id du sous-agent qu'à la fin, et la garde de liberté le retrouve par la liste des agents.
-        description = `${appele.nom} · ${courte}`
+        description = `${appele.nom} · ${courte} #${++proc.numero}`
         proc.appeles.set(description, cle)
         const lance = await $.agent.spawn({ prompt: promptAppele({ section, demandeur: nomDemandeur, demande, contexte }), description, subagentType: 'general-purpose' })
         // Repli sur la liste des agents si le moteur ne rend pas l'id (le moteur d'essai ne le rend pas).
         agentId = lance.agentId ?? (await $.agent.list()).find((a) => a.description === description)?.id
         if (lance.deny !== undefined || agentId === undefined) return { deny: `demander_a : ${appele.nom} n'a pas pu démarrer (${lance.deny ?? "pas d'identifiant"}).` }
         const id = agentId
+        proc.agents.set(id, cle)
         const minuteur = $.clock.after(DELAI_RENDU_MS, () => livrerRendu(id, null))
         const rendu = await attendreRendu(agentId)
         minuteur.cancel()
         if (rendu === null) {
           // Arrêt du sous-agent au mieux (TaskStop accepte l'id d'un agent) ; un échec ne change rien au résultat.
+          proc.expires.add(id)
           await $.tool.call({ tool: 'TaskStop', task_id: agentId }).catch(() => undefined)
           return { result: `${appele.nom} n'a pas rendu à temps, finalise sans ou relance.` }
         }

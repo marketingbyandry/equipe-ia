@@ -33,6 +33,7 @@ export type Moteur = {
   spawns: any[]
   surSpawn?: (id: string, spawn: any) => Promise<string | void> | string | void
   agents: any[]
+  agentsEnPanne?: boolean
   horloge: ReturnType<typeof mock.clock>
   outilsDeclares: any[]
 }
@@ -116,7 +117,10 @@ export function brancher(on: any): Moteur {
     m.outilsDeclares.push(e)
     return { value: { tool: 'mcp__equipe-ia__' + e.name } }
   })
-  on('agent.list', () => ({ value: m.agents }))
+  on('agent.list', () => {
+    if (m.agentsEnPanne) throw new Error('liste illisible')
+    return { value: m.agents }
+  })
   // Un sous-agent du mod : le moteur d'essai le liste, joue sa vie (`surSpawn`) puis rend sa réponse par son turn.complete.
   on('agent.spawn', (_: any, e: any) => {
     m.spawns.push(e)
