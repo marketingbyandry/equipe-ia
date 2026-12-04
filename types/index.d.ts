@@ -1,5 +1,6 @@
 export type Combo = { id: string; index: number }
 export type DepuisReveil = { premierMessage: string | null; fait: string | null; prs: string[] }
+export type Rendu = { appele: string; demandeur: string; courte: string; heure: string; issue: 'livré' | 'pas rendu à temps' | 'interrompu' }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -29,6 +30,8 @@ declare module 'claude-code' {
       // Commande interne : appels à demander_a depuis le dernier message d'Antoine, et lignes « en cours » du panneau.
       appelsInternes: number
       enCours: Shaped<string[]>
+      // Derniers rendus terminés de la session (3 au plus, le plus récent d'abord).
+      rendus: Shaped<Rendu[]>
     }
   }
 }

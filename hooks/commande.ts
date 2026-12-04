@@ -1,12 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
-import { MAX_APPELS, REFUS_LIMITE, ligneRendu, promptAppele, verifierAppel } from '../src/commande'
+import { MAX_APPELS, REFUS_LIMITE, ajouterRendu, ligneRendu, promptAppele, verifierAppel } from '../src/commande'
 import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
 import { aujourdhui, attendreRendu, ecrireOuFile, employe, fsDe, proc, rafraichir, tronquer } from './actions'
 import type { Dollar } from './actions'
+import type { Rendu } from '../types'
 
 export const OUTIL = 'mcp__equipe-ia__demander_a'
 // Le hook d'un outil a 10 s de son propre temps : il n'attend le rendu que 5 s, le reste arrive dans le fil par la notification du sous-agent.
@@ -15,6 +16,7 @@ const DELAI_RENDU_MS = 10 * 60 * 1000
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
+const rendus = atom({ plugin: 'equipe-ia', key: 'rendus' } as const, [] as Rendu[], { shape: 'rendus-1' })
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 
@@ -34,13 +36,13 @@ export const SPEC_OUTIL = {
 } as const
 
 // Appels en cours : sous-agent -> de quoi finir le suivi (journal, ligne « en cours », délai).
-type Suivi = { cle: string; demandeur: string; courte: string; ligne: string; description: string; minuteur: { cancel: () => void }; detache: boolean }
+type Suivi = { cle: string; appele: string; demandeur: string; courte: string; ligne: string; description: string; minuteur: { cancel: () => void }; detache: boolean }
 const suivis = new Map<string, Suivi>()
 
 export const estSuivi = (agentId: string): boolean => suivis.has(agentId)
 
 // Fin d'un appel : rendu reçu (journal) ou délai dépassé / tour interrompu (`null` : l'agent reste marqué appelé, tout lui est refusé, on tente de l'arrêter).
-export async function finirAppel($: Dollar, agentId: string, rendu: string | null): Promise<void> {
+export async function finirAppel($: Dollar, agentId: string, rendu: string | null, interrompu = false): Promise<void> {
   const s = suivis.get(agentId)
   if (s === undefined) return
   suivis.delete(agentId)
@@ -57,7 +59,11 @@ export async function finirAppel($: Dollar, agentId: string, rendu: string | nul
     }
   } finally {
     await update($, enCours, (l) => l.filter((_, i) => i !== l.indexOf(s.ligne)))
+    const trace: Rendu = { appele: s.appele, demandeur: s.demandeur, courte: s.courte, heure: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), issue: rendu !== null ? 'livré' : interrompu ? 'interrompu' : 'pas rendu à temps' }
+    await update($, rendus, (l) => ajouterRendu(l, trace))
     await rafraichir($)
+    // Le rendu tardif arrive dans le fil, que personne ne voit : le toast le signale.
+    if (rendu !== null && s.detache) $.ui.toast(`✓ ${s.appele} a rendu pour ${s.demandeur}`)
     const attente = proc.attentes.get(agentId)
     if (attente) attente(rendu)
     else if (!s.detache) proc.arrivees.set(agentId, rendu)
@@ -72,7 +78,7 @@ export async function rendreAppel($: Dollar, agentId: string, rendu: string): Pr
 
 // Tour principal interrompu : plus rien n'est attendu, les appels en cours sont arrêtés.
 export async function interrompreAppels($: Dollar): Promise<void> {
-  for (const id of [...suivis.keys()]) await finirAppel($, id, null)
+  for (const id of [...suivis.keys()]) await finirAppel($, id, null, true)
 }
 
 export function enregistrerCommande(on: Parameters<Register>[0]): void {
@@ -118,7 +124,7 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       }
       const agent: string = id
       proc.agents.set(agent, cle)
-      const suivi: Suivi = { cle, demandeur: nomDemandeur, courte, ligne, description, detache: false, minuteur: $.clock.after(DELAI_RENDU_MS, () => void finirAppel($, agent, null)) }
+      const suivi: Suivi = { cle, appele: appele.nom, demandeur: nomDemandeur, courte, ligne, description, detache: false, minuteur: $.clock.after(DELAI_RENDU_MS, () => void finirAppel($, agent, null)) }
       suivis.set(agent, suivi)
       const deja = proc.arrivees.get(agent)
       if (deja !== undefined) {

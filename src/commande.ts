@@ -1,3 +1,4 @@
+import type { Rendu } from '../types'
 import { EMPLOYES } from './equipe'
 
 export const MAX_APPELS = 3
@@ -18,3 +19,10 @@ export const ligneRendu = (o: { date: string; projet: string; demandeur: string;
 
 export const promptAppele = (o: { section: string; demandeur: string; demande: string; contexte: string }): string =>
   `${o.section}\n\n---\n${o.demandeur} te demande un rendu${o.contexte !== '' ? ` (contexte : ${o.contexte})` : ''} :\n${o.demande}\n\nProduis ce rendu puis réponds avec son texte final (liens et chemins des livrables inclus). N'appelle pas demander_a.`
+
+export const MAX_RENDUS = 3
+
+export const ajouterRendu = (l: Rendu[], r: Rendu): Rendu[] => [r, ...l].slice(0, MAX_RENDUS)
+
+export const ligneTrace = (r: Rendu): string =>
+  `${r.issue === 'livré' ? 'rendu' : 'sans rendu'} ${r.heure} · ${r.appele} → pour ${r.demandeur} : ${r.courte}${r.issue === 'livré' ? '' : ` (${r.issue})`}`

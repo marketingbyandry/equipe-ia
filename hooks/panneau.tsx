@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
-import type { Combo } from '../types'
+import type { Combo, Rendu } from '../types'
 import { anciennete, compterRestes } from '../src/affichage'
+import { ligneTrace } from '../src/commande'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { chaine, nomDe } from '../src/reveil'
 import { lireFiche } from '../src/vault'
@@ -16,6 +17,7 @@ const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPu
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
+const rendus = atom({ plugin: 'equipe-ia', key: 'rendus' } as const, [] as Rendu[], { shape: 'rendus-1' })
 const onglet = atom({ plugin: 'equipe-ia', key: 'onglet' } as const, 'employes')
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
@@ -58,6 +60,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     const c = await read($, combo)
     const actif = employe(cle)
     const travaux = await read($, enCours)
+    const traces = await read($, rendus)
     const fs = fsDe($)
     const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fs, proc.vault, x.cle)))
     const restes = await restesJarvis($)
@@ -94,6 +97,9 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
         <Text bold>{cle !== null ? `titulaire : ${actif?.nom ?? cle}` : c !== null ? 'À toi' : 'aucun titulaire'}</Text>
         {travaux.map((t, i) => (
           <Text key={`en-cours-${i}`} dimColor>{`en cours : ${t}`}</Text>
+        ))}
+        {traces.map((t, i) => (
+          <Text key={`rendu-${i}`} dimColor>{ligneTrace(t)}</Text>
         ))}
         {actif?.liberte === 'demande-d-abord' && (
           <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => update($, autorisationPublication, () => true).then(() => undefined))} />

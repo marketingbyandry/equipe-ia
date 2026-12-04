@@ -290,3 +290,57 @@ test('tour principal interrompu : l’attente est purgée, l’agent arrêté, l
   expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag1' })).deny).toContain('plus attendu')
   await ui.unmount()
 })
+
+test('trace : un rendu livré reste visible dans le panneau, grisé, après la fin du travail', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = async () => RENDU
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const ui = await $.ui.mount(PANE)
+  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(await textes()).toMatch(/rendu \d\d:\d\d · Créateur → pour Builder : palette/)
+  expect(await textes()).not.toContain('en cours')
+  await ui.unmount()
+})
+
+test('trace : un rendu lent livré arrive avec un toast, un échec reste « sans rendu », 3 traces au plus', async ($, on) => {
+  const m = brancher(on)
+  let finir: (rendu: string) => void = () => undefined
+  m.surSpawn = () => new Promise<string>((ok) => (finir = ok))
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const ui = await $.ui.mount(PANE)
+  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(5001)
+  await appel
+  expect(m.toasts).not.toContain('✓ Créateur a rendu pour Builder')
+  finir(RENDU)
+  await m.horloge.settle()
+  expect(m.toasts).toContain('✓ Créateur a rendu pour Builder')
+  expect(await textes()).toMatch(/rendu \d\d:\d\d · Créateur → pour Builder : palette/)
+  m.surSpawn = () => new Promise<string>(() => undefined)
+  const a2 = demanderA($, { employe: 'createur', demande: 'logo' })
+  await m.horloge.advance(5001)
+  await a2
+  await m.horloge.advance(10 * 60 * 1000)
+  expect(await textes()).toMatch(/sans rendu \d\d:\d\d · Créateur → pour Builder : logo \(pas rendu à temps\)/)
+  expect(m.toasts.filter((t: string) => t.startsWith('✓'))).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('trace : un tour interrompu laisse « interrompu »', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = () => new Promise<string>(() => undefined)
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const ui = await $.ui.mount(PANE)
+  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(1000)
+  await $.turn.complete({ answer: 'interrompu', durationMs: 1, isAborted: true, turnId: 't', reason: 'answer' })
+  await appel
+  expect(await textes()).toContain('(interrompu)')
+  await ui.unmount()
+})
