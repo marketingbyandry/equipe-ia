@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { EMPLOYES } from '../src/equipe'
-import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
+import { choisirAuto, choisirParComprehension, comprendre, consigneAnnonce, ligneAnnonce, trancherEgalite } from '../src/auto'
 
 const f = (cle: string, motsCles: string[], liberte = 'autonome') => ({ cle, motsCles, liberte }) as any
 const fiches = [
@@ -122,4 +122,17 @@ test('choisirParComprehension : haute seulement, autre que le titulaire, exclusi
 test('comprendre : raison nettoyée (@, sauts de ligne, caractères de contrôle)', async () => {
   const r = await comprendre('m', null, 'plume', complets, async () => json('builder', 'haute', '@plume\nmerci\u0007 bien'))
   expect(r?.raison).toBe('plume merci bien')
+})
+
+test('annonce de bascule : noms, raison facultative, sans ancien titulaire', () => {
+  expect(ligneAnnonce('Builder', 'Chef d’orchestre', 'code du header')).toBe('◆ Builder prend la main (Chef d’orchestre → Builder · code du header)')
+  expect(ligneAnnonce('Builder', 'Plume', '')).toBe('◆ Builder prend la main (Plume → Builder)')
+  expect(ligneAnnonce('Créateur', null, 'visuel')).toBe('◆ Créateur prend la main (visuel)')
+  expect(ligneAnnonce('Créateur', null)).toBe('◆ Créateur prend la main')
+})
+
+test('consigne d’annonce : demande la ligne telle quelle en tête de réponse', () => {
+  const c = consigneAnnonce('◆ Builder prend la main (Plume → Builder)')
+  expect(c).toContain('commence ta réponse')
+  expect(c.endsWith('◆ Builder prend la main (Plume → Builder)')).toBe(true)
 })

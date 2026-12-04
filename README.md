@@ -35,7 +35,7 @@ Interrupteur « Auto : oui/non » dans `/equipe` (défaut : non, retenu entre le
 
 Secours (avec un titulaire seulement) : si Haiku échoue (réponse invalide, clé inconnue, délai), l'ancienne règle par mots-clés s'applique (au moins 3 mots-clés, 2 de plus que le titulaire, une bascule tous les 3 messages ; égalité départagée par Haiku, sinon pas de bascule). Le message part toujours, quoi qu'il arrive. Ton message précédent, envoyé à Haiku comme contexte, est gardé dans le store pour la session et effacé à sa fin.
 
-Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · raison · @ancien pour revenir ».
+Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · raison · @ancien pour revenir ». L'employé entrant ouvre aussi sa réponse par une ligne visible, « ◆ Nom prend la main (Ancien → Nom · raison) », pour qu'une bascule ne passe pas inaperçue si le toast ou le statut ne s'affichent pas (un `@nom` tapé à la main n'est pas annoncé).
 
 ## Commande interne
 

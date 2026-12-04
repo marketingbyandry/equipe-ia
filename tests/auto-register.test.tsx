@@ -43,7 +43,11 @@ test('auto : bascule Plume -> Builder, journal du sortant avant le réveil, toas
   expect(m.disque[note('Plume')]).toContain('Builder')
   expect(r.text ?? m.prompts.at(-1).text).toBe(BUILDER)
   expect(m.prompts.at(-1).context.join('\n')).toContain('tu es Builder')
+  expect(m.prompts.at(-1).context.join('\n')).toContain('◆ Builder prend la main (Plume → Builder)')
   expect(m.disque[note('Plume')]).toContain(aujourdhui())
+  // Le message suivant, sans bascule, ne porte plus l'annonce.
+  await dire($, 'merci')
+  expect((m.prompts.at(-1).context ?? []).join('\n')).not.toContain('prend la main')
 })
 
 test('auto désactivé (défaut) : pas de bascule, suggestion seulement', async ($, on) => {
@@ -81,6 +85,8 @@ test('@nom à la main : auto suspendu pour la session', async ($, on) => {
   expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
   await dire($, '@plume reviens')
   expect(m.statuts.at(-1)).toBe('◆ Plume · auto (pause)')
+  // Un @nom tapé à la main n'est pas annoncé : la personne sait déjà qui elle appelle.
+  expect((m.prompts.at(-1).context ?? []).join('\n')).not.toContain('prend la main')
   await dire($, 'a')
   await dire($, 'b')
   await dire($, 'c')
@@ -150,6 +156,9 @@ test('compréhension haute : bascule dès le 1er message, toast avec la raison, 
   await dire($, 'peux-tu regarder ça ?')
   expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
   expect(m.toasts.at(-1)).toBe('↪ Builder prend la main · demande de code · @plume pour revenir')
+  // Bascule au 1er message : c'est lui qui porte l'annonce, pas le suivant.
+  expect(m.prompts.at(-2).context.join('\n')).toContain('◆ Builder prend la main (Plume → Builder · demande de code)')
+  expect((m.prompts.at(-1).context ?? []).join('\n')).not.toContain('prend la main')
   const r = requetes.at(-1)
   expect(r.model).toBe('claude-haiku-5-5')
   expect(r.timeoutMs).toBe(2500)
@@ -259,6 +268,7 @@ test('sans titulaire : Haiku est appelé, bascule haute, toast sans « @ancien �
   expect(requetes[0].prompt).toContain('Titulaire actuel : aucun')
   expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
   expect(m.toasts.at(-1)).toBe('↪ Builder prend la main · demande de code')
+  expect(m.prompts.at(-1).context.join('\n')).toContain('◆ Builder prend la main (demande de code)')
   expect(await textes()).toContain('titulaire : Builder')
   await ui.unmount()
 })

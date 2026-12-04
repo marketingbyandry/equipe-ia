@@ -99,3 +99,12 @@ export function choisirParComprehension(c: Comprehension, titulaire: string | nu
   if (etat.suspendu || c.confiance !== 'haute' || c.cle === titulaire || c.cle === etat.retourInterdit || exclu(c.cle)) return null
   return c.cle
 }
+
+// Ligne visible qui ouvre la réponse de l'employé entrant après une bascule Auto (toast et statut peuvent passer inaperçus).
+export function ligneAnnonce(nouveau: string, ancien: string | null, raison?: string): string {
+  const detail = [ancien === null ? null : `${ancien} → ${nouveau}`, raison?.trim() || null].filter(Boolean).join(' · ')
+  return `◆ ${nouveau} prend la main${detail ? ` (${detail})` : ''}`
+}
+
+export const consigneAnnonce = (ligne: string): string =>
+  `Bascule automatique de l'Équipe : commence ta réponse par la ligne ci-dessous, telle quelle et seule sur sa ligne, puis réponds normalement.\n${ligne}`

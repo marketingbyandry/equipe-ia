@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { Liberte } from '../src/fiche'
 import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
-import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
+import { choisirAuto, choisirParComprehension, comprendre, consigneAnnonce, ligneAnnonce, trancherEgalite } from '../src/auto'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
 import { ajouterTrailer, decider, estAccordPublication, estDepense, estPublication, plusStricte } from '../src/liberte'
@@ -37,12 +37,12 @@ function log($: Dollar, nom: string, err: unknown): void {
   }
 }
 
-// Mode Auto : Haiku comprend la demande ; s'il échoue, secours par mots-clés (arbitre Haiku en cas d'égalité), seulement s'il y a un titulaire. Même chemin que le clic ; rend true si la bascule a eu lieu.
-async function tenterAuto($: Dollar, texte: string, ancien: string | null): Promise<boolean> {
-  if (!(await autoActif($)) || (await read($, combo)) !== null) return false
+// Mode Auto : Haiku comprend la demande ; s'il échoue, secours par mots-clés (arbitre Haiku en cas d'égalité), seulement s'il y a un titulaire. Même chemin que le clic ; rend la ligne d'annonce si la bascule a eu lieu, sinon null.
+async function tenterAuto($: Dollar, texte: string, ancien: string | null): Promise<string | null> {
+  if (!(await autoActif($)) || (await read($, combo)) !== null) return null
   const { suspendu, compteur, precedent, retourInterdit } = await lireAutoSession($)
   await ecrireAutoSession($, { compteur: compteur + 1, retourInterdit: null })
-  if (suspendu) return false
+  if (suspendu) return null
   const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fsDe($), proc.vault, x.cle)))
   const etat = { depuisBascule: compteur + 1, suspendu }
   const demander = (maxTokens: number, timeoutMs: number) => async (prompt: string) => {
@@ -58,11 +58,12 @@ async function tenterAuto($: Dollar, texte: string, ancien: string | null): Prom
     const choix = choisirAuto(texte, fiches, ancien, etat)
     cle = choix === null ? null : 'cle' in choix ? choix.cle : await trancherEgalite(texte, choix.egalite, demander(10, 2000))
   }
-  if (cle === null) return false
+  if (cle === null) return null
   await ecrireAutoSession($, { compteur: 0, retourInterdit: ancien })
   await reveiller($, cle)
-  $.ui.toast(`↪ ${employe(cle)?.nom ?? cle} prend la main · ${[c?.raison, ancien === null ? null : `@${ancien} pour revenir`].filter(Boolean).join(' · ')}`)
-  return true
+  const nom = employe(cle)?.nom ?? cle
+  $.ui.toast(`↪ ${nom} prend la main · ${[c?.raison, ancien === null ? null : `@${ancien} pour revenir`].filter(Boolean).join(' · ')}`)
+  return ligneAnnonce(nom, ancien === null ? null : (employe(ancien)?.nom ?? ancien), c?.raison)
 }
 
 export const register: Register = (on, options) => {
@@ -122,18 +123,18 @@ export const register: Register = (on, options) => {
       }
       if (estAccordPublication(texte)) await update($, autorisationPublication, () => true)
       // Avant le premier message du titulaire : la passation journalise le sortant sans ce message, qui appartient à l'entrant.
-      const bascule =
-        a === null &&
+      const annonce =
+        a !== null ? null :
         (await tenterAuto($, texte, await read($, titulaire)).catch((err) => {
           log($, 'auto', err)
-          return false
+          return null
         }))
       // Le message devient « précédent » quel que soit le chemin (@nom, Auto coupé, combinaison).
       await ecrireAutoSession($, { precedent: tronquer(texte, 300) }).catch((err) => log($, 'auto/precedent', err))
       const cle = await read($, titulaire)
       if (cle !== null) await update($, depuisReveil, (d) => (d.premierMessage === null ? { ...d, premierMessage: tronquer(texte, 100) } : d))
       // Hors bascule Auto, jamais de changement de titulaire ici : seulement une proposition que la bande affiche.
-      if (bascule) {
+      if (annonce !== null) {
         // reveiller a déjà vidé la suggestion.
       } else if ((await read($, combo)) !== null && estPassage(texte)) {
         await update($, passage, () => true)
@@ -149,6 +150,8 @@ export const register: Register = (on, options) => {
         if (section !== null) context = [...(e.context ?? []), section]
         await update($, contextePending, () => false)
       }
+      // Annonce visible dans la réponse elle-même : seulement au message de la bascule Auto.
+      if (annonce !== null) context = [...(context ?? []), consigneAnnonce(annonce)]
       return next({ ...e, text: texte, context })
     } catch (err) {
       log($, 'prompt.submit', err)
