@@ -35,6 +35,7 @@ export function construireSection(f: Fiche, combo?: { id: string; index: number 
     '- Termine par une ligne `bilan::`.',
     `- Préfixe les \`reste::\` par \`[${f.nom}]\`.`,
     `- Ajoute \`Employé: ${f.nom}\` aux commits composés (les commits simples reçoivent le trailer automatiquement).`,
+    "- Si un rendu d'un autre employé te manque, appelle demander_a(employe, demande) puis finalise toi-même.",
   ].join('\n')
   const journal = f.journal.length > 0 ? `### Dernières interventions\n${f.journal.slice(0, LIGNES_JOURNAL).join('\n')}` : ''
 

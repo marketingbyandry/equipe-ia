@@ -15,6 +15,7 @@ const ignores = atom({ plugin: 'equipe-ia', key: 'ignores' } as const, [] as str
 const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
+const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const onglet = atom({ plugin: 'equipe-ia', key: 'onglet' } as const, 'employes')
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
@@ -56,6 +57,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     const cle = await read($, titulaire)
     const c = await read($, combo)
     const actif = employe(cle)
+    const travaux = await read($, enCours)
     const fs = fsDe($)
     const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fs, proc.vault, x.cle)))
     const restes = await restesJarvis($)
@@ -90,6 +92,9 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     return (
       <Box flexDirection="column">
         <Text bold>{cle !== null ? `titulaire : ${actif?.nom ?? cle}` : c !== null ? 'À toi' : 'aucun titulaire'}</Text>
+        {travaux.map((t, i) => (
+          <Text key={`en-cours-${i}`} dimColor>{`en cours : ${t}`}</Text>
+        ))}
         {actif?.liberte === 'demande-d-abord' && (
           <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => update($, autorisationPublication, () => true).then(() => undefined))} />
         )}

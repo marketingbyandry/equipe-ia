@@ -1,3 +1,4 @@
+import { mock } from 'claude-code/testing'
 import { EMPLOYES } from '../src/equipe'
 
 export const HOME = '/Users/andry'
@@ -8,6 +9,9 @@ export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date
 
 export const fiche = (e: (typeof EMPLOYES)[number]) =>
   `---\ntype: employe\nnom: ${e.nom}\ncle: ${e.cle}\nliberte: ${e.liberte}\nmots_cles: [${e.motsCles.join(', ')}]\noutils: [outil-${e.cle}]\ninterventions: 0\nderniere: ""\n---\n\n# ${e.nom}\n\n## Fiche\nFiche de ${e.nom}.\n\n## Règles apprises\n\n## Journal\n<!-- equipe:journal -->\n`
+
+declare function setTimeout(fn: () => void, ms?: number): unknown
+export const attendre = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))
 
 export type Moteur = {
   disque: Record<string, string>
@@ -25,11 +29,18 @@ export type Moteur = {
   avant?: (cible: string) => void
   // Le moteur refuse les appels d'outil (hors le mod) : une délégation refusée ne doit rien journaliser.
   refus?: boolean
+  // Sous-agents lancés par le mod ; `surSpawn` joue leur vie (appels d'outils, réponse finale) une fois l'id rendu.
+  spawns: any[]
+  surSpawn?: (id: string, spawn: any) => Promise<string | void> | string | void
+  agents: any[]
+  agentsEnPanne?: boolean
+  horloge: ReturnType<typeof mock.clock>
+  outilsDeclares: any[]
 }
 
 // Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
 export function brancher(on: any): Moteur {
-  const m: Moteur = { disque: {}, store: new Map(), statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map() }
+  const m: Moteur = { disque: {}, store: new Map(), statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], outilsDeclares: [], horloge: mock.clock(on) }
   for (const e of EMPLOYES) m.disque[note(e.nom)] = fiche(e)
   on('fs.exists', (_: any, e: any) => ({ value: e.path in m.disque }))
   on('fs.read', (_: any, e: any) => {
@@ -102,12 +113,32 @@ export function brancher(on: any): Moteur {
     if (m.refus) return { deny: 'refusé' }
     return { result: { stdout: e.command?.includes('gh pr create') ? 'https://github.com/marketingbyandry/equipe-ia/pull/7\n' : '' } }
   })
+  on('tool.register', (_: any, e: any) => {
+    m.outilsDeclares.push(e)
+    return { value: { tool: 'mcp__equipe-ia__' + e.name } }
+  })
+  on('agent.list', () => {
+    if (m.agentsEnPanne) throw new Error('liste illisible')
+    return { value: m.agents }
+  })
+  // Un sous-agent du mod : le moteur d'essai le liste, joue sa vie (`surSpawn`) puis rend sa réponse par son turn.complete.
+  on('agent.spawn', (_: any, e: any) => {
+    m.spawns.push(e)
+    const id = 'ag' + m.spawns.length
+    m.agents.push({ id, description: e.description, type: 'general-purpose', status: 'running', spawnedBy: 'equipe-ia', kind: 'local_agent' })
+    setTimeout(async () => {
+      const answer = (await m.surSpawn?.(id, e)) ?? ''
+      await testDollar.turn.complete({ answer, durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', agentId: id })
+    }, 0)
+    return { model: 'sonnet', agentId: id }
+  })
   on('turn.complete', () => ({ text: '' }))
   on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
   return m
 }
 
-export const demarrer = ($: any) => $.session.start({ cwd: '/p/equipe-ia', surface: 'terminal', isInteractive: true })
+let testDollar: any
+export const demarrer = ($: any) => ((testDollar = $), $.session.start({ cwd: '/p/equipe-ia', surface: 'terminal', isInteractive: true }))
 export const dire = ($: any, text: string) => $.prompt.submit({ text, origin, wait: false })
 export const fin = ($: any) => $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })
 export const reponse = ($: any, answer: string) => $.turn.complete({ answer, durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })
@@ -115,3 +146,10 @@ export const composer = async ($: any) => (await $.prompt.compose({ model: 'm', 
 export const bash = ($: any, command: string) => $.tool.call({ tool: 'Bash', command })
 export const derniereCommande = (m: Moteur) => m.appels.at(-1).command as string
 
+
+export const OUTIL = 'mcp__equipe-ia__demander_a'
+// Un refus au tool.run revient en erreur avec son texte : on le relit comme un `deny`.
+export const demanderA = async ($: any, input: Record<string, unknown>, agentId?: string) => {
+  const r = await $.tool.call({ tool: OUTIL, ...input, ...(agentId ? { agentId } : {}) })
+  return r.deny === undefined && r.isError === true ? { ...r, deny: r.text } : r
+}

@@ -96,3 +96,24 @@ test('git push avec options avant push : refusé (Veilleur) / signalé (Maintena
   expect(decider({ ...m, outil: 'Bash', commande: 'git -C /x push --force', autorisationPublication: false }).avertir).toBeDefined()
   expect(decider({ ...veilleur, outil: 'Bash', commande: 'git commit -m "push notes"', autorisationPublication: false })).toEqual({})
 })
+
+test('sous-agent appelé : le refus nomme le cas (publication, dépense de crédits) et dit comment autoriser', () => {
+  const base = { liberte: 'autonome', cle: 'createur', autorisationPublication: false, enSousAgent: true } as const
+  const dep = decider({ ...base, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image' }).refuser
+  expect(dep).toContain('Dépense de crédits (ElevenLabs/Arcads)')
+  expect(dep).toContain('« ok publie »')
+  const pub = decider({ ...base, outil: 'mcp__buffer__create_post' }).refuser
+  expect(pub).toContain('Publication')
+  expect(pub).toContain('« ok publie »')
+  expect(decider({ ...base, outil: 'mcp__claude_ai_Arcads__arcads_generate_video_kling_30', autorisationPublication: true })).toEqual({})
+})
+
+test('sous-agent appelé : ElevenLabs, Arcads et Raylight demandent l’accord sauf en lecture ; Agent refusé', () => {
+  const base = { liberte: 'autonome', cle: 'createur', autorisationPublication: false, enSousAgent: true } as const
+  for (const outil of ['mcp__claude_ai_ElevenLabs__creative_generate_image', 'mcp__claude_ai_ElevenLabs__creative_create_flow', 'mcp__claude_ai_Arcads__arcads_clone_voice', 'mcp__claude_ai_Raylight__apply_edits', 'mcp__claude_ai_Raylight__export_video'])
+    expect(decider({ ...base, outil }).refuser).toContain('Dépense de crédits')
+  for (const outil of ['mcp__claude_ai_ElevenLabs__creative_get_flow_run_status', 'mcp__claude_ai_ElevenLabs__creative_list_voices', 'mcp__claude_ai_Arcads__arcads_view_frame', 'mcp__claude_ai_Arcads__arcads_probe_media', 'mcp__claude_ai_Arcads__arcads_show_video_templates', 'mcp__claude_ai_Raylight__search_docs', 'mcp__claude_ai_Raylight__read_docs'])
+    expect(decider({ ...base, outil })).toEqual({})
+  expect(decider({ ...base, outil: 'Agent' }).refuser).toContain('Un seul niveau')
+  expect(decider({ ...base, outil: 'Agent', enSousAgent: false })).toEqual({})
+})
