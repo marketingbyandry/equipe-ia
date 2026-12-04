@@ -39,13 +39,13 @@ Une bascule suit le chemin du clic : ligne de journal du sortant (passation), pu
 
 ## Commande interne
 
-L'employé en place peut demander un rendu à un autre employé avec l'outil `demander_a(employe, demande, contexte?)` (par exemple le Builder demande la palette et le logo au Créateur). L'appelé travaille dans un sous-agent qui porte sa section de réveil (fiche, règles, outils, agents préférés) plus la demande ; son rendu revient comme résultat de l'outil, et l'employé en place ne change pas.
+L'employé en place peut demander un rendu à un autre employé avec l'outil `demander_a(employe, demande, contexte?)` (par exemple le Builder demande la palette et le logo au Créateur). L'appelé travaille dans un sous-agent qui porte sa section de réveil (fiche, règles, outils, agents préférés) plus la demande ; son rendu revient comme résultat de l'outil s'il est prêt en 5 secondes (limite de temps d'un hook d'outil) ; sinon l'outil le dit et le rendu arrive ensuite dans le fil, par la notification du sous-agent, et la ligne de journal s'écrit alors. L'employé en place ne change pas.
 
 - Toast au départ : « ↪ Demandeur demande à Appelé : demande ». Pendant le travail, `/equipe` affiche « en cours : Appelé → pour Demandeur ».
 - Journal de l'appelé : « date · projet · rendu pour Demandeur : demande · livrables », et son compteur d'interventions augmente.
 - Garde-fous : un seul niveau (`demander_a` est refusé dans le sous-agent), 3 appels au plus par message d'Antoine, pas d'appel à soi-même, clé inconnue refusée, pas de demande sans employé en place.
 - La liberté de l'appelé s'applique à son sous-agent (Community manager : publication refusée sans accord ; Veilleur : lecture seule). Dans ce sous-agent, la publication et tout outil non lecture des serveurs ElevenLabs, Arcads et Raylight (un nom qui contient `get_`, `list_`, `search`, `view_`, `probe`, `show_` ou `read_` est en lecture) demandent l'accord d'Antoine (« ok publie », un seul appel, valable pour le tour en cours) ; l'outil `Agent` y est refusé. Si un appelé dépasse le délai, tout lui est refusé tant qu'il vit.
-- Si l'appelé ne rend rien en 10 minutes, l'outil répond « <Appelé> n'a pas rendu à temps, finalise sans ou relance. », la ligne « en cours » disparaît et le mod tente d'arrêter le sous-agent (`TaskStop`, au mieux).
+- Si l'appelé ne rend rien en 10 minutes (ou si le tour est interrompu), la ligne « en cours » disparaît, le mod tente d'arrêter le sous-agent (`TaskStop`, au mieux) et tout lui est refusé tant qu'il vit.
 - Les refus nomment le cas (« Publication » ou « Dépense de crédits (ElevenLabs/Arcads) ») et disent comment autoriser (« ok publie », un seul appel).
 - Chaque section de réveil rappelle l'outil à l'employé.
 
