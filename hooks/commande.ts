@@ -41,15 +41,17 @@ const suivis = new Map<string, Suivi>()
 
 export const estSuivi = (agentId: string): boolean => suivis.has(agentId)
 
-// Archive du rendu dans une note du vault, sans jamais écraser (suffixe en cas de collision) ; rend le nom de la note, ou null si l'écriture échoue.
-async function archiver($: Dollar, s: Suivi, quand: Date, issue: Rendu['issue'], texte: string | null, heure: string): Promise<string | null> {
+// Archive d'un rendu livré dans une note du vault, sans jamais écraser (suffixe si le nom est pris) ; rend le nom de la note, ou null (vault introuvable, écriture refusée).
+async function archiver($: Dollar, s: Suivi, quand: Date, texte: string, heure: string): Promise<string | null> {
   const fs = fsDe($)
+  // fs.write crée les dossiers : sans le dossier des fiches (vault vide ou absent), on écrirait n'importe où.
+  if ((await fs.list(`${proc.vault}/Agents HQ/Équipe`.normalize('NFC'))).length === 0) return null
   const date = new Intl.DateTimeFormat('sv-SE').format(quand)
   for (let n = 1; n <= 20; n++) {
     const nom = nomRendu({ date, heure, appele: s.appele, demandeur: s.demandeur }, n)
     const chemin = `${proc.vault}/${DOSSIER_RENDUS}/${nom}.md`.normalize('NFC')
-    if ((await fs.read(chemin)) !== null) continue
-    return (await fs.write(chemin, noteRendu({ date, appele: s.appele, demandeur: s.demandeur, demande: s.courte, issue, texte }))) ? nom : null
+    // Version 0 : n'écrit que si la note n'existe pas ; un refus (nom pris ou erreur) passe au suffixe suivant.
+    if (await fs.writeIf(chemin, noteRendu({ date, appele: s.appele, demandeur: s.demandeur, demande: s.courte, issue: 'livré', texte }), 0)) return nom
   }
   return null
 }
@@ -76,7 +78,7 @@ export async function finirAppel($: Dollar, agentId: string, rendu: string | nul
     const quand = new Date(await $.clock.now())
     const heure = quand.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
     const issue: Rendu['issue'] = rendu !== null ? 'livré' : interrompu ? 'interrompu' : 'pas rendu à temps'
-    const note = await archiver($, s, quand, issue, rendu, heure)
+    const note = rendu === null ? null : await archiver($, s, quand, rendu, heure)
     trace = { appele: s.appele, demandeur: s.demandeur, courte: s.courte, heure, issue, texte: rendu, note }
     if (rendu === null) {
       proc.expires.add(agentId)

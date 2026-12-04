@@ -47,3 +47,11 @@ export const contexteRendus = (noms: string[]): string =>
 
 // Segment « ↪ Appelé » de la barre d'état, d'après les lignes « Appelé → pour Demandeur » ; rien s'il n'y a pas d'appel en cours.
 export const segmentAppeles = (lignes: string[]): string => (lignes.length === 0 ? '' : ` · ↪ ${[...new Set(lignes.map((l) => l.split(' → ')[0]))].join(', ')}`)
+
+export const MAX_AFFICHAGE = 2000
+
+// Texte d'un rendu dans le panneau : tronqué, avec la note où le lire en entier.
+export const affichageRendu = (texte: string | null, note: string | null): string => {
+  const t = texte ?? '(pas de rendu)'
+  return t.length <= MAX_AFFICHAGE ? t : `${t.slice(0, MAX_AFFICHAGE)}…\n(tronqué, texte complet : ${note === null ? 'non archivé' : `${DOSSIER_RENDUS}/${note}.md`})`
+}

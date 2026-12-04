@@ -94,6 +94,7 @@ export const register: Register = (on, options) => {
       if (await read($, panneauOuvert)) {
         await $.ui.close({ id: PANNEAU })
         await update($, panneauOuvert, () => false)
+        await update($, renduOuvert, () => null)
         return { text: 'Panneau Équipe fermé.' }
       }
       await $.ui.open({ id: PANNEAU, title: 'Équipe' })
@@ -107,7 +108,10 @@ export const register: Register = (on, options) => {
 
   // Fermé par la personne (Échap) ou par le mod : l'état suit, le prochain /equipe rouvre.
   on('ui.close', async ($, e, next) => {
-    if (e.id === PANNEAU) await update($, panneauOuvert, () => false).catch(() => undefined)
+    if (e.id === PANNEAU) {
+      await update($, panneauOuvert, () => false).catch(() => undefined)
+      await update($, renduOuvert, () => null).catch(() => undefined)
+    }
     return next(e)
   })
 

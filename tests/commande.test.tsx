@@ -358,6 +358,8 @@ test('trace : rendu tardif = un toast après la fenêtre de regroupement, échec
   await m.horloge.advance(10 * 60 * 1000)
   expect(await textes()).toMatch(/sans rendu \d\d:\d\d · Créateur → pour Builder : logo \(pas rendu à temps\)/)
   expect(m.toasts.filter((t: string) => t.startsWith('✓'))).toHaveLength(1)
+  // Seul un rendu livré s'archive.
+  expect(Object.keys(m.disque).filter((k) => k.startsWith(`${EQ}/Rendus/`))).toHaveLength(1)
   await ui.unmount()
 })
 
@@ -462,4 +464,46 @@ test('fin de session : traces vidées, appel tardif annulé, rien ne tombe dans 
   await dire($, 'nouvelle conversation')
   expect(m.prompts.at(-1).context?.join('\n') ?? '').not.toContain('Rendu tardif')
   await ui.unmount()
+})
+
+test('archive : pas de dossier des fiches (vault introuvable) = pas de note, le rendu passe', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = async () => RENDU
+  await demarrer($)
+  await dire($, '@builder travaille')
+  for (const k of Object.keys(m.disque)) if (k.startsWith(`${EQ}/`)) delete m.disque[k]
+  const r = await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(r.text ?? r.result).toContain('Logo : logo.svg')
+  expect(Object.keys(m.disque).filter((k) => k.includes('/Rendus/'))).toHaveLength(0)
+})
+
+test('archive : une note déjà présente n’est jamais écrasée (écriture à la version 0)', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = async () => RENDU
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const existante = `${EQ}/Rendus/${'1970-01-01'} ${'0100'} Créateur pour Builder.md`
+  m.disque[existante] = 'à moi'
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(m.disque[existante]).toBe('à moi')
+})
+
+test('panneau : le rendu ouvert est tronqué avec le chemin de la note, et fermer le panneau revient à la liste', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = async () => 'x'.repeat(3000)
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const ui = await $.ui.mount(PANE)
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  await ui.press({ key: 'rendu-0' })
+  const t = await vue(ui)()
+  expect(t).toContain('tronqué, texte complet : Agents HQ/Équipe/Rendus/')
+  expect(t).not.toContain('x'.repeat(2001))
+  const cmd = () => $.command.run({ command: 'equipe', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+  await cmd()
+  await cmd()
+  await ui.unmount()
+  const ui2 = await $.ui.mount(PANE)
+  expect(await vue(ui2)()).not.toContain('tronqué')
+  await ui2.unmount()
 })

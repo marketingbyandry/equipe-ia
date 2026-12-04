@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { Combo, Rendu } from '../types'
 import { anciennete, compterRestes } from '../src/affichage'
-import { ligneTrace } from '../src/commande'
+import { affichageRendu, ligneTrace } from '../src/commande'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { chaine, nomDe } from '../src/reveil'
 import { lireFiche } from '../src/vault'
@@ -99,7 +99,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
         <Box flexDirection="column">
           <Text bold>{`${ouvert.appele} → pour ${ouvert.demandeur} · ${ouvert.heure}`}</Text>
           <Text dimColor>{ouvert.courte}</Text>
-          <Text>{ouvert.texte ?? '(pas de rendu)'}</Text>
+          <Text>{affichageRendu(ouvert.texte, ouvert.note)}</Text>
           <Button key="retour-rendu" label="Retour" variant="primary" onPress={() => agir($, 'retour-rendu', () => update($, renduOuvert, () => null).then(() => undefined))} />
         </Box>
       )
