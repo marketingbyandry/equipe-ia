@@ -34,9 +34,9 @@ function log($: Dollar, nom: string, err: unknown): void {
   }
 }
 
-// Mode Auto : Haiku comprend la demande ; s'il échoue, secours par mots-clés (arbitre Haiku en cas d'égalité). Même chemin que le clic ; rend true si la bascule a eu lieu.
+// Mode Auto : Haiku comprend la demande ; s'il échoue, secours par mots-clés (arbitre Haiku en cas d'égalité), seulement s'il y a un titulaire. Même chemin que le clic ; rend true si la bascule a eu lieu.
 async function tenterAuto($: Dollar, texte: string, ancien: string | null): Promise<boolean> {
-  if (ancien === null || !(await autoActif($)) || (await read($, combo)) !== null) return false
+  if (!(await autoActif($)) || (await read($, combo)) !== null) return false
   const { suspendu, compteur, precedent, retourInterdit } = await lireAutoSession($)
   await ecrireAutoSession($, { compteur: compteur + 1, retourInterdit: null })
   if (suspendu) return false
@@ -47,18 +47,18 @@ async function tenterAuto($: Dollar, texte: string, ancien: string | null): Prom
     if (!r.isAnswered) throw new Error(r.reason)
     return r.text
   }
-  const c = await comprendre(texte, precedent, ancien, fiches, demander(60, 1500))
-  let cle: string | null
+  const c = await comprendre(texte, precedent, ancien ?? 'aucun', fiches, demander(60, 2500))
+  let cle: string | null = null
   if (c !== null) {
     cle = choisirParComprehension(c, ancien, { suspendu, retourInterdit })
-  } else {
+  } else if (ancien !== null) {
     const choix = choisirAuto(texte, fiches, ancien, etat)
     cle = choix === null ? null : 'cle' in choix ? choix.cle : await trancherEgalite(texte, choix.egalite, demander(10, 2000))
   }
   if (cle === null) return false
   await ecrireAutoSession($, { compteur: 0, retourInterdit: ancien })
   await reveiller($, cle)
-  $.ui.toast(`↪ ${employe(cle)?.nom ?? cle} prend la main · ${c?.raison ? c.raison + ' · ' : ''}@${ancien} pour revenir`)
+  $.ui.toast(`↪ ${employe(cle)?.nom ?? cle} prend la main · ${[c?.raison, ancien === null ? null : `@${ancien} pour revenir`].filter(Boolean).join(' · ')}`)
   return true
 }
 

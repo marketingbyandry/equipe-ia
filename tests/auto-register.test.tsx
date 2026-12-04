@@ -152,7 +152,7 @@ test('compréhension haute : bascule dès le 1er message, toast avec la raison, 
   expect(m.toasts.at(-1)).toBe('↪ Builder prend la main · demande de code · @plume pour revenir')
   const r = requetes.at(-1)
   expect(r.model).toBe('claude-haiku-5-5')
-  expect(r.timeoutMs).toBe(1500)
+  expect(r.timeoutMs).toBe(2500)
   expect(r.prompt).toContain('premier message')
   expect(r.prompt).toContain('peux-tu regarder ça ?')
   expect(r.prompt).toContain('code, sites, déploiement, sécurité')
@@ -246,4 +246,40 @@ test('le message précédent est mis à jour après un @nom, et effacé à la fi
   expect(requetes.at(-1).prompt).toContain('Message précédent : début du travail')
   await fin($)
   expect((m.store.get('autoSession') as any).s1.precedent).toBeNull()
+})
+
+test('sans titulaire : Haiku est appelé, bascule haute, toast sans « @ancien », panneau redessiné', async ($, on) => {
+  const requetes: any[] = []
+  const m = await demarrerAuto($, on, true, (e) => (requetes.push(e), compris('builder')), false)
+  const ui = await $.ui.mount(PANE)
+  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
+  expect(await textes()).toContain('aucun titulaire')
+  await dire($, 'peux-tu regarder ça ?')
+  expect(requetes).toHaveLength(1)
+  expect(requetes[0].prompt).toContain('Titulaire actuel : aucun')
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
+  expect(m.toasts.at(-1)).toBe('↪ Builder prend la main · demande de code')
+  expect(await textes()).toContain('titulaire : Builder')
+  await ui.unmount()
+})
+
+test('sans titulaire : cm, confiance moyenne ou JSON invalide : rien, pas de secours par mots-clés', async ($, on) => {
+  let rep: any = compris('cm')
+  const m = await demarrerAuto($, on, true, () => rep, false)
+  await dire($, 'publier post instagram linkedin')
+  expect(m.statuts.at(-1)).toBeUndefined()
+  rep = compris('builder', 'moyenne')
+  await dire($, BUILDER)
+  expect(m.statuts.at(-1)).toBeUndefined()
+  rep = { isAnswered: true, text: 'bof', usage: { input_tokens: 1, output_tokens: 1 }, model: 'm' }
+  await dire($, BUILDER)
+  expect(m.statuts.at(-1)).toBeUndefined()
+})
+
+test('sans titulaire : @nom gagne sur le même message, Haiku n’est pas appelé', async ($, on) => {
+  let appels = 0
+  const m = await demarrerAuto($, on, true, () => (appels++, compris('builder')), false)
+  await dire($, '@plume écris ça')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+  expect(appels).toBe(0)
 })

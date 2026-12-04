@@ -94,8 +94,8 @@ export async function comprendre(
   }
 }
 
-// Bascule sur confiance haute vers un autre employé admis, à chaque message ; seul garde-fou : pas de retour vers l'ancien titulaire au message qui suit une bascule.
+// Bascule sur confiance haute vers un autre employé admis (titulaire null : personne en place), à chaque message ; seul garde-fou : pas de retour vers l'ancien titulaire au message qui suit une bascule.
 export function choisirParComprehension(c: Comprehension, titulaire: string | null, etat: { suspendu: boolean; retourInterdit: string | null }): string | null {
-  if (etat.suspendu || titulaire === null || c.confiance !== 'haute' || c.cle === titulaire || c.cle === etat.retourInterdit || exclu(c.cle)) return null
+  if (etat.suspendu || c.confiance !== 'haute' || c.cle === titulaire || c.cle === etat.retourInterdit || exclu(c.cle)) return null
   return c.cle
 }
