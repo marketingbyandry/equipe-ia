@@ -96,3 +96,14 @@ test('git push avec options avant push : refusé (Veilleur) / signalé (Maintena
   expect(decider({ ...m, outil: 'Bash', commande: 'git -C /x push --force', autorisationPublication: false }).avertir).toBeDefined()
   expect(decider({ ...veilleur, outil: 'Bash', commande: 'git commit -m "push notes"', autorisationPublication: false })).toEqual({})
 })
+
+test('sous-agent appelé : le refus nomme le cas (publication, dépense de crédits) et dit comment autoriser', () => {
+  const base = { liberte: 'autonome', cle: 'createur', autorisationPublication: false, enSousAgent: true } as const
+  const dep = decider({ ...base, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image' }).refuser
+  expect(dep).toContain('Dépense de crédits (ElevenLabs/Arcads)')
+  expect(dep).toContain('« ok publie »')
+  const pub = decider({ ...base, outil: 'mcp__buffer__create_post' }).refuser
+  expect(pub).toContain('Publication')
+  expect(pub).toContain('« ok publie »')
+  expect(decider({ ...base, outil: 'mcp__claude_ai_Arcads__arcads_generate_video_kling_30', autorisationPublication: true })).toEqual({})
+})

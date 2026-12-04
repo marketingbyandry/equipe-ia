@@ -8,6 +8,10 @@ export type Decision = { refuser?: string; avertir?: string }
 
 export const REFUS_PUBLICATION = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou écris « ok publie »'
 
+// Dans le sous-agent d'un employé appelé : le message nomme le cas exact et dit comment autoriser (le bouton du panneau n'y est pas toujours visible, « ok publie » marche toujours).
+export const REFUS_PUBLICATION_SOUS_AGENT = 'Publication à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+export const REFUS_DEPENSE_SOUS_AGENT = 'Dépense de crédits (ElevenLabs/Arcads) à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+
 const PUBLICATION = ['mcp__buffer__create_post', 'mcp__buffer__edit_post', 'mcp__claude_ai_HubSpot__manage_social_posts', 'mcp__claude_ai_Arcads__arcads_prepare_tiktok_post']
 const PUBLICATION_PREFIXES = ['mcp__plugin_small-business_tiktok__', 'mcp__claude_ai_Arcads__arcads_publish_']
 
@@ -31,7 +35,10 @@ const DEPENSE_PREFIXES = ['mcp__claude_ai_ElevenLabs__creative_generate_', 'mcp_
 export const estDepense = (outil: string): boolean => DEPENSE_PREFIXES.some((p) => outil.startsWith(p))
 
 export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; autorisationPublication: boolean; enSousAgent?: boolean }): Decision {
-  if (o.enSousAgent && (estPublication(o.outil) || estDepense(o.outil)) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
+  if (o.enSousAgent && !o.autorisationPublication) {
+    if (estPublication(o.outil)) return { refuser: REFUS_PUBLICATION_SOUS_AGENT }
+    if (estDepense(o.outil)) return { refuser: REFUS_DEPENSE_SOUS_AGENT }
+  }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'lecture-seule') {
     if (parNom(o.outil, LECTURE_SEULE, LECTURE_SEULE_PREFIXES) || (o.outil === 'Bash' && PUSH.test(o.commande ?? '')))

@@ -103,7 +103,7 @@ test('cm appelé : il prépare, il ne publie pas sans accord ; Veilleur en lectu
   })
   await demanderA($, { employe: 'cm', demande: 'prépare le post' })
   expect(m.spawns[0].prompt).toContain('demande-d-abord')
-  expect(refus[0]).toBeDefined()
+  expect(refus[0]).toContain('Publication')
 
   m.surSpawn = async (id) => {
     refus.push((await $.tool.call({ tool: 'Bash', command: 'git push origin x', agentId: id })).deny)
@@ -120,8 +120,8 @@ test('sous-agent : outils de génération payants et publication demandent l’a
     verdicts.push((await $.tool.call({ tool: 'mcp__claude_ai_Arcads__arcads_generate_video_kling_30', agentId: id })).deny)
   })
   await demanderA($, { employe: 'createur', demande: 'visuel' })
-  expect(verdicts[0]).toBeDefined()
-  expect(verdicts[1]).toBeDefined()
+  expect(verdicts[0]).toContain('Dépense de crédits (ElevenLabs/Arcads)')
+  expect(verdicts[1]).toContain('« ok publie »')
   // Hors sous-agent, le mod ne filtre pas ces outils.
   expect((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).deny).toBeUndefined()
   // Avec l'accord (« ok publie »), un seul appel passe dans un sous-agent.
@@ -147,4 +147,23 @@ test('la section de chaque employé mentionne demander_a', async ($, on) => {
 
 test('nom de l’outil servi : le hook répond sur mcp__equipe-ia__demander_a', () => {
   expect(OUTIL).toBe('mcp__equipe-ia__demander_a')
+})
+
+test('rendu qui n’arrive pas en 10 min : résultat clair, ligne « en cours » retirée, arrêt tenté', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = () => new Promise<string>(() => undefined)
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const ui = await $.ui.mount(PANE)
+  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(9 * 60 * 1000)
+  expect(await textes()).toContain('en cours : Créateur → pour Builder')
+  await m.horloge.advance(60 * 1000 + 1)
+  const r = await appel
+  expect(r.text ?? r.result).toContain("Créateur n'a pas rendu à temps, finalise sans ou relance")
+  expect(await textes()).not.toContain('en cours')
+  expect(m.appels.some((a: any) => a.tool === 'TaskStop' && a.task_id === 'ag1')).toBe(true)
+  expect(m.disque[note('Créateur')]).not.toContain('rendu pour')
+  await ui.unmount()
 })

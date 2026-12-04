@@ -35,18 +35,19 @@ export const proc = {
   // Commande interne : description du sous-agent en cours -> clé de l'employé appelé.
   appeles: new Map<string, string>(),
   // Rendus attendus (par id de sous-agent), et rendus arrivés avant l'attente.
-  attentes: new Map<string, (rendu: string) => void>(),
-  arrivees: new Map<string, string>(),
+  attentes: new Map<string, (rendu: string | null) => void>(),
+  arrivees: new Map<string, string | null>(),
 }
 
 // Au turn.complete d'un sous-agent : réveille demander_a qui l'attend, ou garde le rendu s'il arrive avant l'attente.
-export function livrerRendu(agentId: string, rendu: string): void {
+// `null` : le délai est dépassé.
+export function livrerRendu(agentId: string, rendu: string | null): void {
   const attente = proc.attentes.get(agentId)
   if (attente) attente(rendu)
   else proc.arrivees.set(agentId, rendu)
 }
 
-export function attendreRendu(agentId: string): Promise<string> {
+export function attendreRendu(agentId: string): Promise<string | null> {
   const deja = proc.arrivees.get(agentId)
   if (deja !== undefined) return Promise.resolve(deja)
   return new Promise((ok) => proc.attentes.set(agentId, ok))

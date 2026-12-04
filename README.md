@@ -45,6 +45,8 @@ L'employé en place peut demander un rendu à un autre employé avec l'outil `de
 - Journal de l'appelé : « date · projet · rendu pour Demandeur : demande · livrables », et son compteur d'interventions augmente.
 - Garde-fous : un seul niveau (`demander_a` est refusé dans le sous-agent), 3 appels au plus par message d'Antoine, pas d'appel à soi-même, clé inconnue refusée, pas de demande sans employé en place.
 - La liberté de l'appelé s'applique à son sous-agent (Community manager : publication refusée sans accord ; Veilleur : lecture seule). Dans ce sous-agent, la publication et les outils de génération payants (ElevenLabs `creative_generate_*`, Arcads `arcads_generate_*`) demandent l'accord d'Antoine (« Autoriser une publication » ou « ok publie », un seul appel).
+- Si l'appelé ne rend rien en 10 minutes, l'outil répond « <Appelé> n'a pas rendu à temps, finalise sans ou relance. », la ligne « en cours » disparaît et le mod tente d'arrêter le sous-agent (`TaskStop`, au mieux).
+- Les refus nomment le cas (« Publication » ou « Dépense de crédits (ElevenLabs/Arcads) ») et disent comment autoriser (« ok publie », un seul appel).
 - Chaque section de réveil rappelle l'outil à l'employé.
 
 ## Limites (v1)

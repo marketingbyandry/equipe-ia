@@ -5,9 +5,10 @@ import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
-import { aujourdhui, attendreRendu, ecrireOuFile, employe, fsDe, proc, rafraichir, tronquer } from './actions'
+import { aujourdhui, attendreRendu, ecrireOuFile, livrerRendu, employe, fsDe, proc, rafraichir, tronquer } from './actions'
 
 export const OUTIL = 'mcp__equipe-ia__demander_a'
+const DELAI_RENDU_MS = 10 * 60 * 1000
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
@@ -58,7 +59,15 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
         // Repli sur la liste des agents si le moteur ne rend pas l'id (le moteur d'essai ne le rend pas).
         agentId = lance.agentId ?? (await $.agent.list()).find((a) => a.description === description)?.id
         if (lance.deny !== undefined || agentId === undefined) return { deny: `demander_a : ${appele.nom} n'a pas pu démarrer (${lance.deny ?? "pas d'identifiant"}).` }
+        const id = agentId
+        const minuteur = $.clock.after(DELAI_RENDU_MS, () => livrerRendu(id, null))
         const rendu = await attendreRendu(agentId)
+        minuteur.cancel()
+        if (rendu === null) {
+          // Arrêt du sous-agent au mieux (TaskStop accepte l'id d'un agent) ; un échec ne change rien au résultat.
+          await $.tool.call({ tool: 'TaskStop', task_id: agentId }).catch(() => undefined)
+          return { result: `${appele.nom} n'a pas rendu à temps, finalise sans ou relance.` }
+        }
         const livrables = [extrairePr(rendu), extraireFait(rendu)].filter((x): x is string => x !== null)
         await ecrireOuFile($, cle, ligneRendu({ date: aujourdhui(), projet: proc.projet, demandeur: nomDemandeur, demande: courte, livrables }))
         return { result: rendu }
