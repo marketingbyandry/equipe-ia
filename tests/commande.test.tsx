@@ -149,7 +149,30 @@ test('nom de l’outil servi : le hook répond sur mcp__equipe-ia__demander_a', 
   expect(OUTIL).toBe('mcp__equipe-ia__demander_a')
 })
 
-test('rendu qui n’arrive pas en 10 min : résultat clair, ligne « en cours » retirée, arrêt tenté', async ($, on) => {
+test('rendu lent : l’outil rend la main après 5 s, le rendu arrive plus tard (journal, ligne « en cours » retirée)', async ($, on) => {
+  const m = brancher(on)
+  let finir: (rendu: string) => void = () => undefined
+  m.surSpawn = () => new Promise<string>((ok) => (finir = ok))
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const ui = await $.ui.mount(PANE)
+  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(4000)
+  expect(await textes()).toContain('en cours : Créateur → pour Builder')
+  await m.horloge.advance(1001)
+  const r = await appel
+  expect(r.text ?? r.result).toContain('Créateur travaille encore')
+  expect(await textes()).toContain('en cours : Créateur → pour Builder')
+  expect(m.disque[note('Créateur')]).not.toContain('rendu pour')
+  finir(RENDU)
+  await m.horloge.settle()
+  expect(await textes()).not.toContain('en cours')
+  expect(m.disque[note('Créateur')]).toContain('rendu pour Builder : palette')
+  await ui.unmount()
+})
+
+test('rendu qui n’arrive pas en 10 min : ligne retirée, arrêt tenté, tout refusé à l’agent', async ($, on) => {
   const m = brancher(on)
   m.surSpawn = () => new Promise<string>(() => undefined)
   await demarrer($)
@@ -157,13 +180,12 @@ test('rendu qui n’arrive pas en 10 min : résultat clair, ligne « en cours »
   const ui = await $.ui.mount(PANE)
   const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
   const appel = demanderA($, { employe: 'createur', demande: 'palette' })
-  await m.horloge.advance(9 * 60 * 1000)
-  expect(await textes()).toContain('en cours : Créateur → pour Builder')
-  await m.horloge.advance(60 * 1000 + 1)
-  const r = await appel
-  expect(r.text ?? r.result).toContain("Créateur n'a pas rendu à temps, finalise sans ou relance")
+  await m.horloge.advance(5001)
+  await appel
+  await m.horloge.advance(10 * 60 * 1000)
   expect(await textes()).not.toContain('en cours')
   expect(m.appels.some((a: any) => a.tool === 'TaskStop' && a.task_id === 'ag1')).toBe(true)
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: 'ag1' })).deny).toContain('plus attendu')
   expect(m.disque[note('Créateur')]).not.toContain('rendu pour')
   await ui.unmount()
 })
@@ -203,8 +225,9 @@ test('délai dépassé : l’agent reste appelé, tout lui est refusé', async (
   await demarrer($)
   await dire($, '@builder travaille')
   const appel = demanderA($, { employe: 'createur', demande: 'palette' })
-  await m.horloge.advance(10 * 60 * 1000 + 1)
+  await m.horloge.advance(5001)
   await appel
+  await m.horloge.advance(10 * 60 * 1000)
   expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: 'ag1' })).deny).toContain('plus attendu')
   expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag1' })).deny).toContain('plus attendu')
 })
@@ -249,7 +272,7 @@ test('l’accord « ok publie » ne vaut que pour le tour : fin de tour, il est 
   expect(v[0]).toContain('Dépense de crédits')
 })
 
-test('tour principal interrompu : l’attente est purgée, la ligne « en cours » part', async ($, on) => {
+test('tour principal interrompu : l’attente est purgée, l’agent arrêté, la ligne « en cours » part', async ($, on) => {
   const m = brancher(on)
   m.surSpawn = () => new Promise<string>(() => undefined)
   await demarrer($)
@@ -259,9 +282,11 @@ test('tour principal interrompu : l’attente est purgée, la ligne « en cours 
   const appel = demanderA($, { employe: 'createur', demande: 'palette' })
   await m.horloge.advance(1000)
   expect(await textes()).toContain('en cours')
-  await reponse($, 'interrompu')
+  await $.turn.complete({ answer: 'interrompu', durationMs: 1, isAborted: true, turnId: 't', reason: 'answer' })
   const r = await appel
   expect(r.text ?? r.result).toContain("n'a pas rendu à temps")
   expect(await textes()).not.toContain('en cours')
+  expect(m.appels.some((a: any) => a.tool === 'TaskStop')).toBe(true)
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag1' })).deny).toContain('plus attendu')
   await ui.unmount()
 })

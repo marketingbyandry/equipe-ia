@@ -5,9 +5,12 @@ import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
-import { aujourdhui, attendreRendu, ecrireOuFile, livrerRendu, employe, fsDe, proc, rafraichir, tronquer } from './actions'
+import { aujourdhui, attendreRendu, ecrireOuFile, employe, fsDe, proc, rafraichir, tronquer } from './actions'
+import type { Dollar } from './actions'
 
 export const OUTIL = 'mcp__equipe-ia__demander_a'
+// Le hook d'un outil a 10 s de son propre temps : il n'attend le rendu que 5 s, le reste arrive dans le fil par la notification du sous-agent.
+const ATTENTE_MS = 5000
 const DELAI_RENDU_MS = 10 * 60 * 1000
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -17,7 +20,7 @@ const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as str
 
 export const SPEC_OUTIL = {
   name: 'demander_a',
-  description: "Demande un rendu à un autre employé de l'équipe (ex. le Créateur pour une palette ou un logo) : il travaille dans un sous-agent avec sa fiche et ses règles, et son rendu te revient en texte. Tu restes l'employé en place : finalise ensuite toi-même. Pas dans un sous-agent, 3 appels par message au plus.",
+  description: "Demande un rendu à un autre employé de l'équipe (ex. le Créateur pour une palette ou un logo) : il travaille dans un sous-agent avec sa fiche et ses règles, et son rendu te revient en texte (résultat de l'outil, ou message du fil s'il tarde). Tu restes l'employé en place : finalise ensuite toi-même. Si le rendu n'est pas prêt en quelques secondes, l'outil le dit et le rendu arrive ensuite dans ce fil : attends-le sans le redemander. Pas dans un sous-agent, 3 appels par message au plus.",
   isDeferred: false,
   inputSchema: {
     type: 'object',
@@ -30,10 +33,50 @@ export const SPEC_OUTIL = {
   },
 } as const
 
+// Appels en cours : sous-agent -> de quoi finir le suivi (journal, ligne « en cours », délai).
+type Suivi = { cle: string; demandeur: string; courte: string; ligne: string; description: string; minuteur: { cancel: () => void }; detache: boolean }
+const suivis = new Map<string, Suivi>()
+
+export const estSuivi = (agentId: string): boolean => suivis.has(agentId)
+
+// Fin d'un appel : rendu reçu (journal) ou délai dépassé / tour interrompu (`null` : l'agent reste marqué appelé, tout lui est refusé, on tente de l'arrêter).
+export async function finirAppel($: Dollar, agentId: string, rendu: string | null): Promise<void> {
+  const s = suivis.get(agentId)
+  if (s === undefined) return
+  suivis.delete(agentId)
+  s.minuteur.cancel()
+  proc.appeles.delete(s.description)
+  try {
+    if (rendu === null) {
+      proc.expires.add(agentId)
+      // Arrêt du sous-agent au mieux (TaskStop accepte l'id d'un agent) ; un échec ne change rien.
+      await $.tool.call({ tool: 'TaskStop', task_id: agentId }).catch(() => undefined)
+    } else {
+      const livrables = [extrairePr(rendu), extraireFait(rendu)].filter((x): x is string => x !== null)
+      await ecrireOuFile($, s.cle, ligneRendu({ date: aujourdhui(), projet: proc.projet, demandeur: s.demandeur, demande: s.courte, livrables }))
+    }
+  } finally {
+    await update($, enCours, (l) => l.filter((_, i) => i !== l.indexOf(s.ligne)))
+    await rafraichir($)
+    const attente = proc.attentes.get(agentId)
+    if (attente) attente(rendu)
+    else if (!s.detache) proc.arrivees.set(agentId, rendu)
+  }
+}
+
+// turn.complete d'un sous-agent : fin de l'appel s'il est suivi, sinon (l'id n'est pas encore connu) le rendu attend.
+export async function rendreAppel($: Dollar, agentId: string, rendu: string): Promise<void> {
+  if (suivis.has(agentId)) await finirAppel($, agentId, rendu)
+  else if (proc.appeles.size > 0) proc.arrivees.set(agentId, rendu)
+}
+
+// Tour principal interrompu : plus rien n'est attendu, les appels en cours sont arrêtés.
+export async function interrompreAppels($: Dollar): Promise<void> {
+  for (const id of [...suivis.keys()]) await finirAppel($, id, null)
+}
+
 export function enregistrerCommande(on: Parameters<Register>[0]): void {
   on('tool.run', { tool: OUTIL }, async ($, e) => {
-    let description = ''
-    let agentId: string | undefined
     try {
       const demandeur = await read($, titulaire)
       const refus = verifierAppel({ appelant: demandeur, employe: e.employe, demande: e.demande, enSousAgent: e.agentId !== undefined })
@@ -53,41 +96,49 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       const courte = tronquer(demande.replace(/\s+/g, ' '), 60)
       $.ui.toast(`↪ ${nomDemandeur} demande à ${appele.nom} : ${courte}`)
       const ligne = `${appele.nom} → pour ${nomDemandeur}`
+      // La description sert de clé : unique par appel, le moteur ne donne l'id du sous-agent qu'après le départ ; la garde de liberté le retrouve par la liste des agents.
+      const description = `${appele.nom} · ${courte} #${++proc.numero}`
       await update($, enCours, (l) => [...l, ligne])
       await rafraichir($)
+      let id: string | undefined
       try {
         const f = await lireFiche(fsDe($), proc.vault, cle)
         const section = construireSection({ ...f, liberte: plusStricte(appele.liberte, f.liberte) })
-        // La description sert de clé : le moteur ne donne l'id du sous-agent qu'à la fin, et la garde de liberté le retrouve par la liste des agents.
-        description = `${appele.nom} · ${courte} #${++proc.numero}`
         proc.appeles.set(description, cle)
         const lance = await $.agent.spawn({ prompt: promptAppele({ section, demandeur: nomDemandeur, demande, contexte }), description, subagentType: 'general-purpose' })
         // Repli sur la liste des agents si le moteur ne rend pas l'id (le moteur d'essai ne le rend pas).
-        agentId = lance.agentId ?? (await $.agent.list()).find((a) => a.description === description)?.id
-        if (lance.deny !== undefined || agentId === undefined) return { deny: `demander_a : ${appele.nom} n'a pas pu démarrer (${lance.deny ?? "pas d'identifiant"}).` }
-        const id = agentId
-        proc.agents.set(id, cle)
-        const minuteur = $.clock.after(DELAI_RENDU_MS, () => livrerRendu(id, null))
-        const rendu = await attendreRendu(agentId)
-        minuteur.cancel()
-        if (rendu === null) {
-          // Arrêt du sous-agent au mieux (TaskStop accepte l'id d'un agent) ; un échec ne change rien au résultat.
-          proc.expires.add(id)
-          await $.tool.call({ tool: 'TaskStop', task_id: agentId }).catch(() => undefined)
-          return { result: `${appele.nom} n'a pas rendu à temps, finalise sans ou relance.` }
-        }
-        const livrables = [extrairePr(rendu), extraireFait(rendu)].filter((x): x is string => x !== null)
-        await ecrireOuFile($, cle, ligneRendu({ date: aujourdhui(), projet: proc.projet, demandeur: nomDemandeur, demande: courte, livrables }))
-        return { result: rendu }
+        id = lance.agentId ?? (await $.agent.list()).find((a) => a.description === description)?.id
+        if (lance.deny !== undefined || id === undefined) return { deny: `demander_a : ${appele.nom} n'a pas pu démarrer (${lance.deny ?? "pas d'identifiant"}).` }
       } finally {
-        proc.appeles.delete(description)
-        if (agentId !== undefined) {
-          proc.attentes.delete(agentId)
-          proc.arrivees.delete(agentId)
+        if (id === undefined) {
+          proc.appeles.delete(description)
+          await update($, enCours, (l) => l.filter((_, i) => i !== l.indexOf(ligne)))
+          await rafraichir($)
         }
-        await update($, enCours, (l) => l.filter((x, i) => i !== l.indexOf(ligne)))
-        await rafraichir($)
       }
+      const agent: string = id
+      proc.agents.set(agent, cle)
+      const suivi: Suivi = { cle, demandeur: nomDemandeur, courte, ligne, description, detache: false, minuteur: $.clock.after(DELAI_RENDU_MS, () => void finirAppel($, agent, null)) }
+      suivis.set(agent, suivi)
+      const deja = proc.arrivees.get(agent)
+      if (deja !== undefined) {
+        proc.arrivees.delete(agent)
+        await finirAppel($, agent, deja)
+      }
+      let attenteCourte: { cancel: () => void } | undefined
+      const patience = new Promise<'pas-encore'>((ok) => {
+        attenteCourte = $.clock.after(ATTENTE_MS, () => ok('pas-encore'))
+      })
+      const sortie = await Promise.race([attendreRendu(agent), patience])
+      attenteCourte?.cancel()
+      proc.attentes.delete(agent)
+      if (sortie === 'pas-encore') {
+        suivi.detache = true
+        return { result: `${appele.nom} travaille encore : son rendu arrive dans ce fil dès qu'il est prêt (attends-le sans le redemander, puis finalise).` }
+      }
+      proc.arrivees.delete(agent)
+      if (sortie === null) return { result: `${appele.nom} n'a pas rendu à temps, finalise sans ou relance.` }
+      return { result: sortie }
     } catch (err) {
       try {
         $.ui.log(`equipe-ia: demander_a ${String(err)}`, { to: 'debug' })
