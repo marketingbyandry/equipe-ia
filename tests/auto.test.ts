@@ -112,7 +112,8 @@ test('choisirParComprehension : haute seulement, autre que le titulaire, exclusi
   expect(choisirParComprehension(c('titu'), 'titu', ok)).toBeNull()
   expect(choisirParComprehension(c('cm'), 'titu', ok)).toBeNull() // même si la fiche dit liberte: autonome
   expect(choisirParComprehension(c('a'), 'titu', { suspendu: true, retourInterdit: null })).toBeNull()
-  expect(choisirParComprehension(c('a'), null, ok)).toBeNull()
+  expect(choisirParComprehension(c('a'), null, ok)).toBe('a') // sans titulaire : n'importe quel employé admis
+  expect(choisirParComprehension(c('cm'), null, ok)).toBeNull()
   // Juste après une bascule : pas de retour vers l'ancien titulaire, mais bascule possible vers un autre.
   expect(choisirParComprehension(c('plume'), 'builder', { suspendu: false, retourInterdit: 'plume' })).toBeNull()
   expect(choisirParComprehension(c('createur'), 'builder', { suspendu: false, retourInterdit: 'plume' })).toBe('createur')
