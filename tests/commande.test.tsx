@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { OUTIL, brancher, composer, demanderA, demarrer, dire, note, reponse } from './moteur'
+import { EQ, OUTIL, brancher, composer, demanderA, demarrer, dire, fin, note, reponse } from './moteur'
 
 const PANE = {
   plugin: 'equipe-ia',
@@ -291,35 +291,66 @@ test('tour principal interrompu : l’attente est purgée, l’agent arrêté, l
   await ui.unmount()
 })
 
-test('trace : un rendu livré reste visible dans le panneau, grisé, après la fin du travail', async ($, on) => {
+// Textes et libellés de boutons du panneau : les lignes « rendu » sont des boutons.
+const vue = (ui: any) => async () => [...(await ui.findAll({ type: 'Text' })).map((t: any) => t.text), ...(await ui.findAll({ type: 'Button' })).map((b: any) => b.props.label)].join('\n')
+const RE_RENDU = /rendu \d\d:\d\d · Créateur → pour Builder : palette/
+
+test('trace : un rendu livré reste visible dans le panneau après la fin du travail, le clic montre le texte entier, Retour revient', async ($, on) => {
   const m = brancher(on)
   m.surSpawn = async () => RENDU
   await demarrer($)
   await dire($, '@builder travaille')
   const ui = await $.ui.mount(PANE)
-  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
+  const textes = vue(ui)
   await demanderA($, { employe: 'createur', demande: 'palette' })
-  expect(await textes()).toMatch(/rendu \d\d:\d\d · Créateur → pour Builder : palette/)
+  expect(await textes()).toMatch(RE_RENDU)
   expect(await textes()).not.toContain('en cours')
+  await ui.press({ key: 'rendu-0' })
+  expect(await textes()).toContain('Logo : logo.svg')
+  await ui.press({ key: 'retour-rendu' })
+  expect(await textes()).toMatch(RE_RENDU)
   await ui.unmount()
 })
 
-test('trace : un rendu lent livré arrive avec un toast, un échec reste « sans rendu », 3 traces au plus', async ($, on) => {
+test('trace : heure lue sur l’horloge du moteur', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = async () => RENDU
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const ui = await $.ui.mount(PANE)
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  // L'horloge d'essai part de l'époque 0 : une heure lue sur Date.now() ne donnerait pas celle-ci.
+  const attendue = new Date(0).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+  expect(await vue(ui)()).toContain(`rendu ${attendue} · Créateur`)
+  await ui.unmount()
+})
+
+// Deux appels lents, finis à la main.
+async function deuxLents($: any, m: any, demandes: [string, string]) {
+  const finir: Record<string, (r: string) => void> = {}
+  m.surSpawn = (_: string, e: any) => new Promise<string>((ok) => (finir[e.description.split(' · ')[0]] = ok))
+  const appels = [demanderA($, { employe: 'createur', demande: demandes[0] }), demanderA($, { employe: 'plume', demande: demandes[1] })]
+  await m.horloge.advance(5001)
+  await Promise.all(appels)
+  return finir
+}
+
+test('trace : rendu tardif = un toast après la fenêtre de regroupement, échec = « sans rendu », 3 traces au plus', async ($, on) => {
   const m = brancher(on)
   let finir: (rendu: string) => void = () => undefined
   m.surSpawn = () => new Promise<string>((ok) => (finir = ok))
   await demarrer($)
   await dire($, '@builder travaille')
   const ui = await $.ui.mount(PANE)
-  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
+  const textes = vue(ui)
   const appel = demanderA($, { employe: 'createur', demande: 'palette' })
   await m.horloge.advance(5001)
   await appel
-  expect(m.toasts).not.toContain('✓ Créateur a rendu pour Builder')
   finir(RENDU)
   await m.horloge.settle()
+  await m.horloge.advance(3001)
   expect(m.toasts).toContain('✓ Créateur a rendu pour Builder')
-  expect(await textes()).toMatch(/rendu \d\d:\d\d · Créateur → pour Builder : palette/)
+  expect(await textes()).toMatch(RE_RENDU)
   m.surSpawn = () => new Promise<string>(() => undefined)
   const a2 = demanderA($, { employe: 'createur', demande: 'logo' })
   await m.horloge.advance(5001)
@@ -336,11 +367,99 @@ test('trace : un tour interrompu laisse « interrompu »', async ($, on) => {
   await demarrer($)
   await dire($, '@builder travaille')
   const ui = await $.ui.mount(PANE)
-  const textes = async () => (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string).join('\n')
   const appel = demanderA($, { employe: 'createur', demande: 'palette' })
   await m.horloge.advance(1000)
   await $.turn.complete({ answer: 'interrompu', durationMs: 1, isAborted: true, turnId: 't', reason: 'answer' })
   await appel
-  expect(await textes()).toContain('(interrompu)')
+  expect(await vue(ui)()).toContain('(interrompu)')
+  await ui.unmount()
+})
+
+test('toasts regroupés : deux rendus tardifs rapprochés = un seul toast', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const finir = await deuxLents($, m, ['palette', 'texte'])
+  finir['Créateur']!(RENDU)
+  await m.horloge.settle()
+  await m.horloge.advance(1000)
+  finir['Plume']!(RENDU)
+  await m.horloge.settle()
+  await m.horloge.advance(3001)
+  expect(m.toasts.filter((t: string) => t.includes('rendu'))).toContain('2 rendus arrivés : Créateur, Plume')
+  expect(m.toasts.some((t: string) => t.startsWith('✓'))).toBe(false)
+})
+
+test('annonce : le rendu tardif ajoute un contexte au message suivant, une seule fois', async ($, on) => {
+  const m = brancher(on)
+  let finir: (rendu: string) => void = () => undefined
+  m.surSpawn = () => new Promise<string>((ok) => (finir = ok))
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(5001)
+  await appel
+  finir(RENDU)
+  await m.horloge.settle()
+  await dire($, 'alors ?')
+  expect(m.prompts.at(-1).context?.join('\n')).toContain('Rendu tardif arrivé : Créateur')
+  await dire($, 'et ?')
+  expect(m.prompts.at(-1).context?.join('\n') ?? '').not.toContain('Rendu tardif')
+})
+
+test('annonce imposée : l’outil et la section de réveil la demandent', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await dire($, '@builder travaille')
+  expect(m.outilsDeclares.find((x: any) => x.name === 'demander_a').description).toContain('↪ Je demande au <Appelé>')
+  expect((await composer($)).find((x) => x.id.includes('equipe'))?.text).toContain('Rendu du <Appelé> intégré')
+})
+
+test('barre d’état : « ◆ Titulaire · ↪ Appelé » pendant l’appel, puis retirée', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = async () => {
+    expect(m.statuts.at(-1)).toBe('◆ Builder · ↪ Créateur')
+    return RENDU
+  }
+  await demarrer($)
+  await dire($, '@builder travaille')
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(m.statuts.at(-1)).toBe('◆ Builder')
+})
+
+test('archive : note complète dans Rendus, jamais écrasée, lien dans le journal de l’appelé', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = async () => RENDU
+  await demarrer($)
+  await dire($, '@builder travaille')
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  const notes = Object.keys(m.disque).filter((k) => k.startsWith(`${EQ}/Rendus/`)).sort()
+  expect(notes).toHaveLength(2)
+  expect(notes[0]).toMatch(/Rendus\/\d{4}-\d\d-\d\d \d{4} Créateur pour Builder( 2)?\.md$/)
+  expect(m.disque[notes[0]!]).toContain('Logo : logo.svg')
+  expect(m.disque[notes[0]!]).toContain('demandeur: "Builder"')
+  expect(m.disque[notes[0]!]).toContain('issue: "livré"')
+  expect(m.disque[note('Créateur')]).toMatch(/\[\[\d{4}-\d\d-\d\d \d{4} Créateur pour Builder\]\]/)
+})
+
+test('fin de session : traces vidées, appel tardif annulé, rien ne tombe dans la conversation suivante', async ($, on) => {
+  const m = brancher(on)
+  let finir: (rendu: string) => void = () => undefined
+  m.surSpawn = () => new Promise<string>((ok) => (finir = ok))
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const ui = await $.ui.mount(PANE)
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(5001)
+  await appel
+  await fin($)
+  finir(RENDU)
+  await m.horloge.settle()
+  await m.horloge.advance(10 * 60 * 1000)
+  expect(m.toasts.some((t: string) => t.startsWith('✓'))).toBe(false)
+  expect(await vue(ui)()).not.toContain('Créateur →')
+  await dire($, 'nouvelle conversation')
+  expect(m.prompts.at(-1).context?.join('\n') ?? '').not.toContain('Rendu tardif')
   await ui.unmount()
 })

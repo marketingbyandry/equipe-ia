@@ -1,4 +1,4 @@
-import type { Combo } from '../types'
+import type { Combo, Rendu } from '../types'
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { Liberte } from '../src/fiche'
@@ -6,12 +6,13 @@ import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
 import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
+import { contexteRendus } from '../src/commande'
 import { ajouterTrailer, decider, estAccordPublication, estDepense, estPublication, plusStricte } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, majStatut, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
-import { SPEC_OUTIL, enregistrerCommande, interrompreAppels, rendreAppel } from './commande'
+import { SPEC_OUTIL, enregistrerCommande, interrompreAppels, rendreAppel, terminerSession } from './commande'
 import { enregistrerPanneau } from './panneau'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -26,6 +27,8 @@ const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
+const rendus = atom({ plugin: 'equipe-ia', key: 'rendus' } as const, [] as Rendu[], { shape: 'rendus-1' })
+const renduOuvert = atom({ plugin: 'equipe-ia', key: 'renduOuvert' } as const, null as Rendu | null, { shape: 'rendu-ouvert-1' })
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
 const panneauOuvert = atom({ plugin: 'equipe-ia', key: 'panneauOuvert' } as const, false)
 
@@ -149,6 +152,7 @@ export const register: Register = (on, options) => {
         if (section !== null) context = [...(e.context ?? []), section]
         await update($, contextePending, () => false)
       }
+      if (proc.aAnnoncer.length > 0) context = [...(context ?? []), contexteRendus([...new Set(proc.aAnnoncer.splice(0))])]
       return next({ ...e, text: texte, context })
     } catch (err) {
       log($, 'prompt.submit', err)
@@ -251,6 +255,7 @@ export const register: Register = (on, options) => {
         if (e.isAborted) await interrompreAppels($)
         purgerAttentes()
         await update($, enCours, () => [])
+        await majStatut($)
         await rafraichir($)
       } catch (err) {
         log($, 'turn.complete/purge', err)
@@ -260,6 +265,14 @@ export const register: Register = (on, options) => {
   })
 
   on('session.end', async ($, e, next) => {
+    try {
+      await terminerSession($)
+      await update($, enCours, () => [])
+      await update($, rendus, () => [])
+      await update($, renduOuvert, () => null)
+    } catch (err) {
+      log($, 'session.end/rendus', err)
+    }
     try {
       const cle = await read($, titulaire)
       if (cle !== null) {

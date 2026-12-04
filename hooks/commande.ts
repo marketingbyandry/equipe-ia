@@ -1,11 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
-import { MAX_APPELS, REFUS_LIMITE, ajouterRendu, ligneRendu, promptAppele, verifierAppel } from '../src/commande'
+import { DOSSIER_RENDUS, FENETRE_TOASTS_MS, MAX_APPELS, REFUS_LIMITE, ajouterRendu, ligneRendu, nomRendu, noteRendu, toastRendus, promptAppele, verifierAppel } from '../src/commande'
 import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
-import { aujourdhui, attendreRendu, ecrireOuFile, employe, fsDe, proc, rafraichir, tronquer } from './actions'
+import { aujourdhui, attendreRendu, ecrireOuFile, employe, fsDe, proc, majStatut, rafraichir, tronquer } from './actions'
 import type { Dollar } from './actions'
 import type { Rendu } from '../types'
 
@@ -22,7 +22,7 @@ const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as str
 
 export const SPEC_OUTIL = {
   name: 'demander_a',
-  description: "Demande un rendu à un autre employé de l'équipe (ex. le Créateur pour une palette ou un logo) : il travaille dans un sous-agent avec sa fiche et ses règles, et son rendu te revient en texte (résultat de l'outil, ou message du fil s'il tarde). Tu restes l'employé en place : finalise ensuite toi-même. Si le rendu n'est pas prêt en quelques secondes, l'outil le dit et le rendu arrive ensuite dans ce fil : attends-le sans le redemander. Pas dans un sous-agent, 3 appels par message au plus.",
+  description: "Demande un rendu à un autre employé de l'équipe (ex. le Créateur pour une palette ou un logo) : il travaille dans un sous-agent avec sa fiche et ses règles, et son rendu te revient en texte (résultat de l'outil, ou message du fil s'il tarde). Tu restes l'employé en place : finalise ensuite toi-même. Avant l'appel, écris dans la conversation « ↪ Je demande au <Appelé> : … » ; en utilisant son rendu, écris « Rendu du <Appelé> intégré : … ». Si le rendu n'est pas prêt en quelques secondes, l'outil le dit et le rendu arrive ensuite dans ce fil : attends-le sans le redemander. Pas dans un sous-agent, 3 appels par message au plus.",
   isDeferred: false,
   inputSchema: {
     type: 'object',
@@ -41,6 +41,29 @@ const suivis = new Map<string, Suivi>()
 
 export const estSuivi = (agentId: string): boolean => suivis.has(agentId)
 
+// Archive du rendu dans une note du vault, sans jamais écraser (suffixe en cas de collision) ; rend le nom de la note, ou null si l'écriture échoue.
+async function archiver($: Dollar, s: Suivi, quand: Date, issue: Rendu['issue'], texte: string | null, heure: string): Promise<string | null> {
+  const fs = fsDe($)
+  const date = new Intl.DateTimeFormat('sv-SE').format(quand)
+  for (let n = 1; n <= 20; n++) {
+    const nom = nomRendu({ date, heure, appele: s.appele, demandeur: s.demandeur }, n)
+    const chemin = `${proc.vault}/${DOSSIER_RENDUS}/${nom}.md`.normalize('NFC')
+    if ((await fs.read(chemin)) !== null) continue
+    return (await fs.write(chemin, noteRendu({ date, appele: s.appele, demandeur: s.demandeur, demande: s.courte, issue, texte }))) ? nom : null
+  }
+  return null
+}
+
+// Toasts des rendus tardifs : regroupés si plusieurs arrivent dans la même fenêtre.
+function toasterTardif($: Dollar, s: Suivi): void {
+  proc.toastsTardifs.push({ appele: s.appele, demandeur: s.demandeur })
+  proc.minuteurToast ??= $.clock.after(FENETRE_TOASTS_MS, () => {
+    const l = proc.toastsTardifs.splice(0)
+    proc.minuteurToast = undefined
+    $.ui.toast(toastRendus(l))
+  })
+}
+
 // Fin d'un appel : rendu reçu (journal) ou délai dépassé / tour interrompu (`null` : l'agent reste marqué appelé, tout lui est refusé, on tente de l'arrêter).
 export async function finirAppel($: Dollar, agentId: string, rendu: string | null, interrompu = false): Promise<void> {
   const s = suivis.get(agentId)
@@ -48,22 +71,36 @@ export async function finirAppel($: Dollar, agentId: string, rendu: string | nul
   suivis.delete(agentId)
   s.minuteur.cancel()
   proc.appeles.delete(s.description)
+  let trace: Rendu | undefined
   try {
+    const quand = new Date(await $.clock.now())
+    const heure = quand.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    const issue: Rendu['issue'] = rendu !== null ? 'livré' : interrompu ? 'interrompu' : 'pas rendu à temps'
+    const note = await archiver($, s, quand, issue, rendu, heure)
+    trace = { appele: s.appele, demandeur: s.demandeur, courte: s.courte, heure, issue, texte: rendu, note }
     if (rendu === null) {
       proc.expires.add(agentId)
       // Arrêt du sous-agent au mieux (TaskStop accepte l'id d'un agent) ; un échec ne change rien.
       await $.tool.call({ tool: 'TaskStop', task_id: agentId }).catch(() => undefined)
     } else {
       const livrables = [extrairePr(rendu), extraireFait(rendu)].filter((x): x is string => x !== null)
-      await ecrireOuFile($, s.cle, ligneRendu({ date: aujourdhui(), projet: proc.projet, demandeur: s.demandeur, demande: s.courte, livrables }))
+      await ecrireOuFile($, s.cle, ligneRendu({ date: aujourdhui(), projet: proc.projet, demandeur: s.demandeur, demande: s.courte, livrables, note }))
     }
   } finally {
     await update($, enCours, (l) => l.filter((_, i) => i !== l.indexOf(s.ligne)))
-    const trace: Rendu = { appele: s.appele, demandeur: s.demandeur, courte: s.courte, heure: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), issue: rendu !== null ? 'livré' : interrompu ? 'interrompu' : 'pas rendu à temps' }
-    await update($, rendus, (l) => ajouterRendu(l, trace))
+    // La trace et le toast ne doivent jamais empêcher de réveiller l'outil qui attend.
+    try {
+      if (trace !== undefined) await update($, rendus, (l) => ajouterRendu(l, trace!))
+      // Le rendu tardif arrive dans le fil, que personne ne voit : toast, et annonce au prochain message.
+      if (rendu !== null && s.detache) {
+        toasterTardif($, s)
+        proc.aAnnoncer.push(s.appele)
+      }
+      await majStatut($)
+    } catch (err) {
+      $.ui.log(`equipe-ia: trace du rendu ${String(err)}`, { to: 'debug' })
+    }
     await rafraichir($)
-    // Le rendu tardif arrive dans le fil, que personne ne voit : le toast le signale.
-    if (rendu !== null && s.detache) $.ui.toast(`✓ ${s.appele} a rendu pour ${s.demandeur}`)
     const attente = proc.attentes.get(agentId)
     if (attente) attente(rendu)
     else if (!s.detache) proc.arrivees.set(agentId, rendu)
@@ -79,6 +116,15 @@ export async function rendreAppel($: Dollar, agentId: string, rendu: string): Pr
 // Tour principal interrompu : plus rien n'est attendu, les appels en cours sont arrêtés.
 export async function interrompreAppels($: Dollar): Promise<void> {
   for (const id of [...suivis.keys()]) await finirAppel($, id, null, true)
+}
+
+// Fin de session (ou /clear) : plus d'appel suivi, plus de toast ni d'annonce en attente, pour que rien ne tombe dans la conversation suivante.
+export async function terminerSession($: Dollar): Promise<void> {
+  await interrompreAppels($)
+  proc.minuteurToast?.cancel()
+  proc.minuteurToast = undefined
+  proc.toastsTardifs.length = 0
+  proc.aAnnoncer.length = 0
 }
 
 export function enregistrerCommande(on: Parameters<Register>[0]): void {
@@ -105,6 +151,7 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       // La description sert de clé : unique par appel, le moteur ne donne l'id du sous-agent qu'après le départ ; la garde de liberté le retrouve par la liste des agents.
       const description = `${appele.nom} · ${courte} #${++proc.numero}`
       await update($, enCours, (l) => [...l, ligne])
+      await majStatut($)
       await rafraichir($)
       let id: string | undefined
       try {
@@ -119,6 +166,7 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
         if (id === undefined) {
           proc.appeles.delete(description)
           await update($, enCours, (l) => l.filter((_, i) => i !== l.indexOf(ligne)))
+          await majStatut($)
           await rafraichir($)
         }
       }
@@ -133,13 +181,15 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       }
       let attenteCourte: { cancel: () => void } | undefined
       const patience = new Promise<'pas-encore'>((ok) => {
-        attenteCourte = $.clock.after(ATTENTE_MS, () => ok('pas-encore'))
+        attenteCourte = $.clock.after(ATTENTE_MS, () => {
+          suivi.detache = true
+          ok('pas-encore')
+        })
       })
       const sortie = await Promise.race([attendreRendu(agent), patience])
       attenteCourte?.cancel()
       proc.attentes.delete(agent)
       if (sortie === 'pas-encore') {
-        suivi.detache = true
         return { result: `${appele.nom} travaille encore : son rendu arrive dans ce fil dès qu'il est prêt (attends-le sans le redemander, puis finalise).` }
       }
       proc.arrivees.delete(agent)

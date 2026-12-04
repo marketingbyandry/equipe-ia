@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Combo } from '../types'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
+import { segmentAppeles } from '../src/commande'
 import { ligneSession } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
@@ -20,6 +21,7 @@ const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const,
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
 const sectionFigee = atom({ plugin: 'equipe-ia', key: 'section' } as const, null)
 const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
+const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
 export type Dollar = EngineInterface
@@ -42,6 +44,10 @@ export const proc = {
   // Rendus attendus (par id de sous-agent), et rendus arrivés avant l'attente.
   attentes: new Map<string, (rendu: string | null) => void>(),
   arrivees: new Map<string, string | null>(),
+  // Rendus tardifs : à annoncer au prochain message d'Antoine, et à regrouper en un toast.
+  aAnnoncer: [] as string[],
+  toastsTardifs: [] as { appele: string; demandeur: string }[],
+  minuteurToast: undefined as { cancel: () => void } | undefined,
 }
 
 // Au turn.complete d'un sous-agent : réveille demander_a qui l'attend, ou garde le rendu s'il arrive avant l'attente (seulement si un appel est en cours).
@@ -198,7 +204,7 @@ export async function majStatut($: Dollar): Promise<void> {
   const c = await read($, combo)
   const nomCombo = c ? COMBINAISONS.find((x) => x.id === c.id)?.nom : undefined
   const nom = cle !== null ? employe(cle)?.nom : c ? 'À toi' : undefined
-  $.ui.status(nom === undefined ? undefined : `◆ ${nom}${nomCombo ? ` · ${nomCombo}` : ''}${(await autoActif($)) ? ((await lireAutoSession($)).suspendu ? ' · auto (pause)' : ' · auto') : ''}`)
+  $.ui.status(nom === undefined ? undefined : `◆ ${nom}${nomCombo ? ` · ${nomCombo}` : ''}${(await autoActif($)) ? ((await lireAutoSession($)).suspendu ? ' · auto (pause)' : ' · auto') : ''}${segmentAppeles(await read($, enCours))}`)
 }
 
 // Mode Auto : réglage de la personne, gardé dans le store pour toutes les sessions (défaut : non).

@@ -18,6 +18,7 @@ const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, nul
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const rendus = atom({ plugin: 'equipe-ia', key: 'rendus' } as const, [] as Rendu[], { shape: 'rendus-1' })
+const renduOuvert = atom({ plugin: 'equipe-ia', key: 'renduOuvert' } as const, null as Rendu | null, { shape: 'rendu-ouvert-1' })
 const onglet = atom({ plugin: 'equipe-ia', key: 'onglet' } as const, 'employes')
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
@@ -61,6 +62,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     const actif = employe(cle)
     const travaux = await read($, enCours)
     const traces = await read($, rendus)
+    const ouvert = await read($, renduOuvert)
     const fs = fsDe($)
     const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fs, proc.vault, x.cle)))
     const restes = await restesJarvis($)
@@ -92,6 +94,17 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     }
     const groupe = (niveau: string) => EMPLOYES.map((x, i) => (x.niveau === niveau ? ligne(i) : null))
 
+    if (ouvert !== null) {
+      return (
+        <Box flexDirection="column">
+          <Text bold>{`${ouvert.appele} → pour ${ouvert.demandeur} · ${ouvert.heure}`}</Text>
+          <Text dimColor>{ouvert.courte}</Text>
+          <Text>{ouvert.texte ?? '(pas de rendu)'}</Text>
+          <Button key="retour-rendu" label="Retour" variant="primary" onPress={() => agir($, 'retour-rendu', () => update($, renduOuvert, () => null).then(() => undefined))} />
+        </Box>
+      )
+    }
+
     return (
       <Box flexDirection="column">
         <Text bold>{cle !== null ? `titulaire : ${actif?.nom ?? cle}` : c !== null ? 'À toi' : 'aucun titulaire'}</Text>
@@ -99,7 +112,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
           <Text key={`en-cours-${i}`} dimColor>{`en cours : ${t}`}</Text>
         ))}
         {traces.map((t, i) => (
-          <Text key={`rendu-${i}`} dimColor>{ligneTrace(t)}</Text>
+          <Button key={`rendu-${i}`} label={ligneTrace(t)} onPress={() => agir($, 'rendu', () => update($, renduOuvert, () => t).then(() => undefined))} />
         ))}
         {actif?.liberte === 'demande-d-abord' && (
           <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => update($, autorisationPublication, () => true).then(() => undefined))} />
