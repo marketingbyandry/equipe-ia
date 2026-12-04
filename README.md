@@ -37,6 +37,16 @@ Secours (avec un titulaire seulement) : si Haiku échoue (réponse invalide, cl�
 
 Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · raison · @ancien pour revenir ».
 
+## Commande interne
+
+L'employé en place peut demander un rendu à un autre employé avec l'outil `demander_a(employe, demande, contexte?)` (par exemple le Builder demande la palette et le logo au Créateur). L'appelé travaille dans un sous-agent qui porte sa section de réveil (fiche, règles, outils, agents préférés) plus la demande ; son rendu revient comme résultat de l'outil, et l'employé en place ne change pas.
+
+- Toast au départ : « ↪ Demandeur demande à Appelé : demande ». Pendant le travail, `/equipe` affiche « en cours : Appelé → pour Demandeur ».
+- Journal de l'appelé : « date · projet · rendu pour Demandeur : demande · livrables », et son compteur d'interventions augmente.
+- Garde-fous : un seul niveau (`demander_a` est refusé dans le sous-agent), 3 appels au plus par message d'Antoine, pas d'appel à soi-même, clé inconnue refusée, pas de demande sans employé en place.
+- La liberté de l'appelé s'applique à son sous-agent (Community manager : publication refusée sans accord ; Veilleur : lecture seule). Dans ce sous-agent, la publication et les outils de génération payants (ElevenLabs `creative_generate_*`, Arcads `arcads_generate_*`) demandent l'accord d'Antoine (« Autoriser une publication » ou « ok publie », un seul appel).
+- Chaque section de réveil rappelle l'outil à l'employé.
+
 ## Limites (v1)
 
 - Au milieu d'une conversation, la section de réveil est jointe au premier message qui suit le réveil ; elle est aussi ajoutée au prompt système à chaque composition, relue dans la note (une nouvelle ligne de journal du titulaire peut donc modifier ce prompt).

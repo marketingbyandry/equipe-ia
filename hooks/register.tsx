@@ -6,11 +6,12 @@ import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
 import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
-import { ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
+import { ajouterTrailer, decider, estAccordPublication, estDepense, estPublication, plusStricte } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, autoActif, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, livrerRendu, proc, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
+import { SPEC_OUTIL, enregistrerCommande } from './commande'
 import { enregistrerPanneau } from './panneau'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -24,6 +25,7 @@ const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, nul
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
+const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
 const panneauOuvert = atom({ plugin: 'equipe-ia', key: 'panneauOuvert' } as const, false)
 
 function log($: Dollar, nom: string, err: unknown): void {
@@ -64,6 +66,7 @@ async function tenterAuto($: Dollar, texte: string, ancien: string | null): Prom
 
 export const register: Register = (on, options) => {
   enregistrerPanneau(on)
+  enregistrerCommande(on)
 
   on('session.start', async ($, e, next) => {
     try {
@@ -73,6 +76,7 @@ export const register: Register = (on, options) => {
       proc.aPrevenu = false
       proc.projet = nomProjet(e.cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
       await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
+      await $.tool.register(SPEC_OUTIL)
       await rejouer($)
       await restaurer($)
     } catch (err) {
@@ -107,6 +111,7 @@ export const register: Register = (on, options) => {
     try {
       if (e.command !== undefined || e.isMeta !== undefined || !['composer', 'bridge', 'sdk'].includes(e.origin?.kind ?? '')) return next(e)
       let texte = e.text
+      await update($, appelsInternes, () => 0)
       const a = lireArobase(texte)
       if (a) {
         await suspendreSiRemplace($)
@@ -167,18 +172,20 @@ export const register: Register = (on, options) => {
     let description = ''
     let par = 'Antoine'
     try {
-      const emp = employe(await read($, titulaire))
-      const effective = ((await read($, libertePosee)) ?? emp?.liberte ?? null) as Liberte | null
+      // Un sous-agent appelé par demander_a agit sous la liberté de l'appelé (la plus stricte de la table et de sa fiche), pas du titulaire.
+      const cleDeLAppele = (await cleAppele($, e.agentId)) ?? undefined
+      const emp = employe(cleDeLAppele ?? (await read($, titulaire)))
+      const effective = (cleDeLAppele !== undefined && emp ? plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte) : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
       const outil: string = e.tool
       if (emp) {
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
         let autorisee = false
-        if (effective === 'demande-d-abord' && estPublication(outil))
+        if ((effective === 'demande-d-abord' && estPublication(outil)) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil))))
           await update($, autorisationPublication, (v) => {
             autorisee = v
             return false
           })
-        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, autorisationPublication: autorisee })
+        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined })
         if (d.refuser !== undefined) return { deny: d.refuser }
         if (d.avertir !== undefined) $.ui.toast(d.avertir)
         if (e.tool === 'Bash') {
@@ -224,8 +231,10 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.complete', async ($, e, next) => {
-    // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte.
-    if (e.agentId === undefined) {
+    // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte ; celui d'un employé appelé rend son travail à demander_a.
+    if (e.agentId !== undefined) {
+      if (proc.appeles.size > 0) livrerRendu(e.agentId, e.answer)
+    } else {
       try {
         const fait = (await read($, titulaire)) !== null ? extraireFait(e.answer) : null
         if (fait !== null) await update($, depuisReveil, (d) => ({ ...d, fait }))

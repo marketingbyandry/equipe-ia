@@ -28,7 +28,36 @@ export const PANNEAU = 'equipe'
 const JOURS_30 = 30 * 24 * 3600 * 1000
 
 // État du processus (une session par processus) : où est le vault, quel projet, a-t-on déjà prévenu.
-export const proc = { vault: '', projet: '', aPrevenu: false }
+export const proc = {
+  vault: '',
+  projet: '',
+  aPrevenu: false,
+  // Commande interne : description du sous-agent en cours -> clé de l'employé appelé.
+  appeles: new Map<string, string>(),
+  // Rendus attendus (par id de sous-agent), et rendus arrivés avant l'attente.
+  attentes: new Map<string, (rendu: string) => void>(),
+  arrivees: new Map<string, string>(),
+}
+
+// Au turn.complete d'un sous-agent : réveille demander_a qui l'attend, ou garde le rendu s'il arrive avant l'attente.
+export function livrerRendu(agentId: string, rendu: string): void {
+  const attente = proc.attentes.get(agentId)
+  if (attente) attente(rendu)
+  else proc.arrivees.set(agentId, rendu)
+}
+
+export function attendreRendu(agentId: string): Promise<string> {
+  const deja = proc.arrivees.get(agentId)
+  if (deja !== undefined) return Promise.resolve(deja)
+  return new Promise((ok) => proc.attentes.set(agentId, ok))
+}
+
+// Employé appelé dont `agentId` est le sous-agent (null : pas un des nôtres) ; le moteur ne donne l'id qu'à la fin, la liste des agents le relie à la description.
+export async function cleAppele($: Dollar, agentId: string | undefined): Promise<string | null> {
+  if (agentId === undefined || proc.appeles.size === 0) return null
+  const info = (await $.agent.list()).find((a) => a.id === agentId)
+  return (info && proc.appeles.get(info.description)) ?? null
+}
 
 export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())
 export const tronquer = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + '…')

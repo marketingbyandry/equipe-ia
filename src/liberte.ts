@@ -26,7 +26,12 @@ const parNom = (outil: string, noms: string[], prefixes: string[]) => noms.inclu
 
 export const estPublication = (outil: string): boolean => parNom(outil, PUBLICATION, PUBLICATION_PREFIXES)
 
-export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; autorisationPublication: boolean }): Decision {
+// Outils de génération payants (crédits) : dans un sous-agent appelé, ils demandent l'accord d'Antoine comme une publication.
+const DEPENSE_PREFIXES = ['mcp__claude_ai_ElevenLabs__creative_generate_', 'mcp__claude_ai_Arcads__arcads_generate_']
+export const estDepense = (outil: string): boolean => DEPENSE_PREFIXES.some((p) => outil.startsWith(p))
+
+export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; autorisationPublication: boolean; enSousAgent?: boolean }): Decision {
+  if (o.enSousAgent && (estPublication(o.outil) || estDepense(o.outil)) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'lecture-seule') {
     if (parNom(o.outil, LECTURE_SEULE, LECTURE_SEULE_PREFIXES) || (o.outil === 'Bash' && PUSH.test(o.commande ?? '')))

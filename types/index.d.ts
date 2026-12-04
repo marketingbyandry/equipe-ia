@@ -26,6 +26,9 @@ declare module 'claude-code' {
       onglet: string
       // Compteur incrémenté après chaque action du panneau : il force le nouveau rendu.
       rev: number
+      // Commande interne : appels à demander_a depuis le dernier message d'Antoine, et lignes « en cours » du panneau.
+      appelsInternes: number
+      enCours: Shaped<string[]>
     }
   }
 }
