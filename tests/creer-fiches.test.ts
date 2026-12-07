@@ -129,8 +129,11 @@ test('compléments d Antoine : ajoutés une fois, aux employés absents de la no
   expect(a.cm?.outils).toEqual(['buffer', 'ig-*', 'x-*'])
   expect(a.veilleur?.outils).toEqual(['firecrawl-*'])
   expect(a['service-client']?.outils).toContain('customer-support:*')
-  expect(a.analyste?.outils).toContain('posthog:*')
-  expect(a.marketeur?.outils).toEqual(['page-cro', 'analytics', 'pricing'])
+  expect(a['service-client']?.outils).toContain('churn-prevention')
+  expect(a.analyste?.outils).toEqual(['analytics'])
+  expect(a.enqueteur?.outils).toEqual(['customer-research'])
+  expect(a.marketeur?.outils).toEqual(['launch'])
+  expect(a.conseiller?.outils).toEqual(['pricing', 'cfo-advisor'])
 })
 
 test('extraireAttribution : le point final d une phrase n entre pas dans le nom', () => {

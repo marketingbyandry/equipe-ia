@@ -82,9 +82,11 @@ Comment il travaille, ce qu'il ne fait jamais : à compléter.
 export const COMPLEMENTS: Record<string, string[]> = {
   cm: ['ig-*', 'x-*'],
   veilleur: ['firecrawl-*'],
-  'service-client': ['customer-support:*'],
-  analyste: ['posthog:*'],
-  marketeur: ['page-cro', 'analytics', 'pricing'],
+  'service-client': ['customer-support:*', 'churn-prevention'],
+  analyste: ['analytics'],
+  enqueteur: ['customer-research'],
+  marketeur: ['launch'],
+  conseiller: ['pricing', 'cfo-advisor'],
 }
 
 export function avecComplements(par: Attribution): Attribution {
