@@ -61,7 +61,7 @@ test('un type d agent par employé, enregistré au démarrage : section de réve
   expect(t.prompt).toContain('tu es Veilleur')
   expect(t.prompt).toContain('Liberté : lecture-seule')
   expect(t.prompt).toContain('français')
-  expect(t.tools).toEqual(expect.arrayContaining(['Read', 'Grep', 'Bash', 'Skill', 'mcp__scrapling__fetch', 'mcp__plugin_claude-mem_mcp-search__search']))
+  expect(t.tools).toEqual(expect.arrayContaining(['Read', 'Grep', 'Bash', 'Skill', 'WebFetch', 'mcp__scrapling__fetch', 'mcp__plugin_claude-mem_mcp-search__search']))
   expect(t.tools).not.toContain('mcp__buffer__create_post')
   expect(t.tools).not.toContain('mcp__equipe-ia__demander_a')
   expect(t.tools).not.toContain('Agent')

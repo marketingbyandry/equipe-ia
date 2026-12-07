@@ -19,7 +19,7 @@ export const ligneRendu = (o: { date: string; projet: string; demandeur: string;
   `- ${o.date} · ${o.projet} · rendu pour ${o.demandeur} : ${o.demande}${o.livrables.length > 0 ? ' · ' + o.livrables.join(', ') : ''}`
 
 // Outils natifs de l'appelé ; ni Agent (un seul niveau) ni demander_a.
-export const NATIFS_APPELE = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'ToolSearch', 'WebSearch', 'Skill']
+export const NATIFS_APPELE = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'ToolSearch', 'WebSearch', 'WebFetch', 'Skill']
 
 // Natifs + outils MCP de sa boîte (socle compris) parmi `noms`, ceux que le moteur liste maintenant.
 export const outilsAppele = (outilsFiche: readonly string[], noms: readonly string[]): string[] => [
