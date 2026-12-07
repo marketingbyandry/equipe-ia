@@ -126,9 +126,11 @@ export function remplacerOutilsAgents(md: string, a: { outils: string[]; agents:
   const fin = md.indexOf('\n---', 4)
   if (!md.startsWith('---\n') || fin === -1) return null
   const [entete, suite] = [md.slice(0, fin), md.slice(fin)]
-  if (!/^outils:.*$/m.test(entete) || !/^agents:.*$/m.test(entete)) return null
+  // Une propriété = sa clé et, en liste « bloc » (éditeur d'Obsidian), les lignes `  - x` qui la suivent.
+  const bloc = (cle: string) => new RegExp(`^${cle}:[^\\n]*(?:\\n(?:[ \\t]+[^\\n]*|-[ \\t][^\\n]*))*`, 'm')
+  if (!bloc('outils').test(entete) || !bloc('agents').test(entete)) return null
   const ajout = emprunts.length > 0 && !/^emprunts:/m.test(entete) ? `\nemprunts: ${liste(emprunts)}` : ''
-  return entete.replace(/^outils:.*$/m, () => `outils: ${liste(a.outils)}`).replace(/^agents:.*$/m, (l) => `agents: ${liste(a.agents)}${ajout}`) + suite
+  return entete.replace(bloc('outils'), () => `outils: ${liste(a.outils)}`).replace(bloc('agents'), () => `agents: ${liste(a.agents)}${ajout}`) + suite
 }
 
 // Met à jour `outils` et `agents` des notes existantes, écriture conditionnelle (le journal s'écrit en parallèle).

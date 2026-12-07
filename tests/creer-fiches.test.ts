@@ -166,3 +166,15 @@ test('fiche créée : ligne emprunts (défauts du Builder)', async () => {
   expect(parseFiche(d[cheminFiche(V, 'Builder')]!, {}).emprunts).toEqual(EMPRUNTS_PAR_DEFAUT.builder)
   expect(parseFiche(d[cheminFiche(V, 'Plume')]!, {}).emprunts).toEqual([])
 })
+
+const BLOC = '---\ntype: employe\nnom: Plume\ncle: plume\noutils:\n  - vieux\n  - "x:*"\nagents:\n  - ancien\ninterventions: 4\n---\n\n# Plume\n\n## Journal\n<!-- equipe:journal -->\n- ligne\n'
+
+test('--maj : une liste en bloc (format Obsidian) est remplacée en entier, emprunts après le bloc agents', () => {
+  const neuf = remplacerOutilsAgents(BLOC, { outils: ['a', 'b'], agents: ['X'] }, ['mcp__x__get_*'])!
+  expect(neuf).toBe(BLOC.replace('outils:\n  - vieux\n  - "x:*"', 'outils: [a, b]').replace('agents:\n  - ancien', 'agents: [X]\nemprunts: ["mcp__x__get_*"]'))
+})
+
+test('--maj : emprunts en bloc déjà présent, laissé tel quel', () => {
+  const avec = BLOC.replace('interventions', 'emprunts:\n  - mcp__x__get_a\ninterventions')
+  expect(remplacerOutilsAgents(avec, { outils: ['a'], agents: ['X'] }, ['mcp__x__get_*'])).toContain('agents: [X]\nemprunts:\n  - mcp__x__get_a\ninterventions')
+})
