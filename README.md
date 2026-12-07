@@ -22,7 +22,7 @@ Première fois : `npx tsx scripts/creer-fiches.ts` crée les 10 notes depuis `Ag
 - Le mod propose un employé (bande au-dessus de la saisie) quand un message contient au moins 2 de ses mots-clés ; il ne change jamais de titulaire sans clic ou `@nom`.
 - Le titulaire apparaît dans la barre d'état (`◆ Nom`). Les commits simples reçoivent `--trailer "Employé: <nom>"`.
 - Journal automatique : une ligne datée à la fin de la session, au changement de titulaire (avec « passation → »), et à chaque délégation à un sous-agent.
-- Community manager : toute publication est refusée tant que tu n'as pas cliqué « Autoriser une publication » ou écrit « ok publie » (un seul appel). Veilleur : lecture seule. Maintenance : avertissement avant une commande destructrice.
+- Community manager : toute publication est refusée jusqu'à ton accord. L'accord est ciblé : le refus est noté (employé, outil), puis un message qui **commence par** « ok publie » (ou le bouton « Autoriser une publication » du panneau) autorise un seul appel de ce couple, pour le tour en cours. Sans refus préalable, « ok publie » n'ouvre rien ; un autre message entre-temps périme le refus. Veilleur : lecture seule en liste blanche (voir plus bas). Maintenance : avertissement avant une commande destructrice.
 
 ## Mode Auto
 
@@ -44,9 +44,9 @@ L'employé en place peut demander un rendu à un autre employé avec l'outil `de
 - Toast au départ : « ↪ Demandeur demande à Appelé : demande ». Pendant le travail, `/equipe` affiche « en cours : Appelé → pour Demandeur ».
 - Journal de l'appelé : « date · projet · rendu pour Demandeur : demande · livrables », et son compteur d'interventions augmente.
 - Garde-fous : un seul niveau (`demander_a` est refusé dans le sous-agent), 3 appels au plus par message d'Antoine, pas d'appel à soi-même, clé inconnue refusée, pas de demande sans employé en place.
-- La liberté de l'appelé s'applique à son sous-agent (Community manager : publication refusée sans accord ; Veilleur : lecture seule). Dans ce sous-agent, la publication et tout outil non lecture des serveurs ElevenLabs, Arcads et Raylight (un nom qui contient `get_`, `list_`, `search`, `view_`, `probe`, `show_` ou `read_` est en lecture) demandent l'accord d'Antoine (« ok publie », un seul appel, valable pour le tour en cours) ; l'outil `Agent` y est refusé. Si un appelé dépasse le délai, tout lui est refusé tant qu'il vit.
+- La liberté du sous-agent est la plus stricte entre l'appelant (celle qu'il avait au lancement), l'appelé (table) et la note de l'appelé : un Veilleur ne contourne pas sa lecture seule en déléguant au Builder. Dans ce sous-agent, la publication et tout outil non lecture des serveurs ElevenLabs, Arcads et Raylight (un nom qui contient `get_`, `list_`, `search`, `view_`, `probe`, `show_` ou `read_` est en lecture) demandent l'accord d'Antoine (même accord ciblé, un seul appel) ; l'outil `Agent` y est refusé. Un sous-agent qu'on ne sait pas relier à l'appel en cours est refusé. Si un appelé dépasse le délai, tout lui est refusé tant qu'il vit.
 - Si l'appelé ne rend rien en 10 minutes (ou si le tour est interrompu), la ligne « en cours » disparaît, le mod tente d'arrêter le sous-agent (`TaskStop`, au mieux) et tout lui est refusé tant qu'il vit.
-- Les refus nomment le cas (« Publication » ou « Dépense de crédits (ElevenLabs/Arcads) ») et disent comment autoriser (« ok publie », un seul appel).
+- Les refus nomment le cas (« Publication » ou « Dépense de crédits (ElevenLabs/Arcads) ») et disent comment autoriser (« ok publie » en tête de message, un seul appel).
 - Chaque section de réveil rappelle l'outil à l'employé.
 
 ## Limites (v1)
@@ -55,3 +55,9 @@ L'employé en place peut demander un rendu à un autre employé avec l'outil `de
 - Un commit composé (`&&`, `;`, heredoc…) ne reçoit pas le trailer : la consigne injectée demande au modèle de l'ajouter.
 - Jarvis est affiché en lecture seule (nombre de restes ouverts). Le Chef d'orchestre et Jarvis ne proposent pas encore de réveil (v1.1).
 - Spec et plan : `docs/superpowers/`.
+
+## Sécurité (0.4.2)
+
+- **Lecture seule = liste blanche** : `Read`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `ToolSearch`, `Skill`, `demander_a`, `Agent` de type `Explore` ou `Plan`, et les outils MCP dont le nom (après le dernier `__`) contient `get_`, `list_`, `search`, `read_`, `fetch`, `view_` ou `query` sans verbe d'écriture (`create`, `update`, `delete`, `send`, `publish`, `edit`…). Bash : seulement `ls`, `cat`, `head`, `tail`, `grep`, `wc`, `pwd`, `echo`, `which`, `stat`, `du`, `df`, `diff`, `find` (sans `-exec`/`-delete`) et `git log/status/diff/show…`, reliés par `&& || ; |`, sans redirection, `$`, backtick ni retour à la ligne. Tout le reste est refusé. Les noms contenant `graphql` ou `sql` sont refusés (ils peuvent porter une écriture). Les tirets valent des soulignés (`notion-search`, `list-items`).
+- **File du journal** : une ligne en échec est abandonnée après 5 essais ou 30 jours, et la file garde les 200 entrées les plus récentes.
+- `titulaires` et `autoSession` s'écrivent en lecture-écriture conditionnelle (`ifVersion`) comme la file.

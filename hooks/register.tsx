@@ -9,8 +9,9 @@ import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/jou
 import { ajouterTrailer, decider, estAccordPublication, estDepense, estPublication, plusStricte } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
+import { REFUS_NON_IDENTIFIE } from '../src/commande'
 import { SPEC_OUTIL, enregistrerCommande, interrompreAppels, rendreAppel } from './commande'
 import { enregistrerPanneau } from './panneau'
 
@@ -20,7 +21,6 @@ const combo = atom({ plugin: 'equipe-ia', key: 'combo' } as const, null as Combo
 const ignores = atom({ plugin: 'equipe-ia', key: 'ignores' } as const, [] as string[], { shape: 'ignores-1' })
 const sectionFigee = atom({ plugin: 'equipe-ia', key: 'section' } as const, null)
 const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
-const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
@@ -120,7 +120,7 @@ export const register: Register = (on, options) => {
         if (a.reste === '') return { drop: `${employe(a.cle)?.nom ?? a.cle} réveillé : écris la suite de ta demande.` }
         texte = a.reste
       }
-      if (estAccordPublication(texte)) await update($, autorisationPublication, () => true)
+      await majAccords($, estAccordPublication(texte))
       // Avant le premier message du titulaire : la passation journalise le sortant sans ce message, qui appartient à l'entrant.
       const bascule =
         a === null &&
@@ -176,19 +176,20 @@ export const register: Register = (on, options) => {
       if (e.agentId !== undefined && proc.expires.has(e.agentId)) return { deny: "Cet employé appelé n'est plus attendu (délai dépassé) : aucune action permise." }
       // Un sous-agent appelé par demander_a agit sous la liberté de l'appelé (la plus stricte de la table et de sa fiche), pas du titulaire.
       const cleDeLAppele = (await cleAppele($, e.agentId)) ?? undefined
+      // Un sous-agent qu'on ne sait pas relier à un appel, né pendant un appel en cours, n'hérite pas de la liberté du titulaire.
+      if (e.agentId !== undefined && cleDeLAppele === undefined && proc.appeles.size > 0) return { deny: REFUS_NON_IDENTIFIE }
       const emp = employe(cleDeLAppele ?? (await read($, titulaire)))
-      const effective = (cleDeLAppele !== undefined && emp ? plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte) : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
+      const effective = (cleDeLAppele !== undefined && emp ? plusStricte(plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte), proc.planchers.get(e.agentId!) ?? 'autonome') : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
       const outil: string = e.tool
       if (emp) {
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
-        let autorisee = false
-        if ((effective === 'demande-d-abord' && estPublication(outil)) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil))))
-          await update($, autorisationPublication, (v) => {
-            autorisee = v
-            return false
-          })
-        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined })
-        if (d.refuser !== undefined) return { deny: d.refuser }
+        const soumis = (effective === 'demande-d-abord' && estPublication(outil)) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil)))
+        const autorisee = soumis && (await consommerAccord($, emp.cle, outil))
+        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined })
+        if (d.refuser !== undefined) {
+          if (soumis && !autorisee) await noterRefus($, emp.cle, outil)
+          return { deny: d.refuser }
+        }
         if (d.avertir !== undefined) $.ui.toast(d.avertir)
         if (e.tool === 'Bash') {
           const commande = ajouterTrailer(e.command, emp.nom)
@@ -247,7 +248,7 @@ export const register: Register = (on, options) => {
       }
       // Fin (ou interruption) du tour : l'accord d'Antoine ne vaut que pour ce tour, plus rien n'est attendu d'un employé appelé, les lignes « en cours » partent.
       try {
-        await update($, autorisationPublication, () => false)
+        await perimerAccords($)
         if (e.isAborted) await interrompreAppels($)
         purgerAttentes()
         await update($, enCours, () => [])

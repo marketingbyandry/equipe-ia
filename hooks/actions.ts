@@ -1,19 +1,22 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { Combo } from '../types'
+import type { Combo, Demande } from '../types'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
+import type { Liberte } from '../src/fiche'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
-import { ecrireLigne, rejouerFile } from '../src/vault'
+import { borner, ecrireLigne, rejouerFile } from '../src/vault'
 import type { EnAttente, Fs } from '../src/vault'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
 const combo = atom({ plugin: 'equipe-ia', key: 'combo' } as const, null as Combo | null, { shape: 'combo-1' })
-const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
+// Accord ciblé : un refus de publication ou de dépense est noté (employé, outil) ; « ok publie » en tête de message le convertit en accord, valable pour ce couple et pour le tour.
+const refusPublication = atom({ plugin: 'equipe-ia', key: 'refusPublication' } as const, [] as Demande[], { shape: 'refus-publication-1' })
+const accordsPublication = atom({ plugin: 'equipe-ia', key: 'accordsPublication' } as const, [] as Demande[], { shape: 'accords-publication-1' })
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
@@ -32,8 +35,10 @@ export const proc = {
   vault: '',
   projet: '',
   aPrevenu: false,
-  // Commande interne : description unique d'un appel en cours -> clé de l'employé appelé.
-  appeles: new Map<string, string>(),
+  // Commande interne : description unique d'un appel en cours -> employé appelé et liberté de l'appelant au lancement (plancher de la sienne).
+  appeles: new Map<string, { cle: string; plancher: Liberte }>(),
+  // Id de sous-agent -> liberté de l'appelant.
+  planchers: new Map<string, Liberte>(),
   // Id de sous-agent -> clé : un sous-agent appelé le reste tant qu'il vit (même après un délai dépassé).
   agents: new Map<string, string>(),
   // Sous-agents dont le rendu n'est plus attendu : tout leur est refusé.
@@ -58,6 +63,37 @@ export function attendreRendu(agentId: string): Promise<string | null> {
   return new Promise((ok) => proc.attentes.set(agentId, ok))
 }
 
+export async function noterRefus($: Dollar, cle: string, outil: string): Promise<void> {
+  await update($, refusPublication, (l) => (l.some((x) => x.cle === cle && x.outil === outil) ? l : [...l.slice(-19), { cle, outil }]))
+}
+
+// Message d'Antoine : un accord convertit les refus en attente, tout autre message les périme (les accords déjà donnés, eux, tombent en fin de tour).
+export async function majAccords($: Dollar, accord: boolean): Promise<void> {
+  const attente = await read($, refusPublication)
+  await update($, refusPublication, () => [])
+  if (accord) await update($, accordsPublication, () => attente)
+}
+
+// Consomme l'accord de (cle, outil) dans le callback d'update : deux appels parallèles, un seul passe.
+export async function consommerAccord($: Dollar, cle: string, outil: string): Promise<boolean> {
+  let trouve = false
+  await update($, accordsPublication, (l) => {
+    const i = l.findIndex((x) => x.cle === cle && x.outil === outil)
+    trouve = i >= 0
+    return trouve ? l.filter((_, j) => j !== i) : l
+  })
+  return trouve
+}
+
+export async function perimerAccords($: Dollar): Promise<void> {
+  await update($, accordsPublication, () => [])
+}
+
+export async function viderAccords($: Dollar): Promise<void> {
+  await perimerAccords($)
+  await update($, refusPublication, () => [])
+}
+
 // Fin ou interruption du tour principal : plus rien n'est attendu.
 export function purgerAttentes(): void {
   for (const attente of [...proc.attentes.values()]) attente(null)
@@ -72,10 +108,11 @@ export async function cleAppele($: Dollar, agentId: string | undefined): Promise
   if (connu !== undefined) return connu
   if (proc.appeles.size === 0) return null
   const info = (await $.agent.list()).find((a) => a.id === agentId)
-  const cle = info && proc.appeles.get(info.description)
-  if (cle === undefined) return null
-  proc.agents.set(agentId, cle)
-  return cle
+  const appel = info && proc.appeles.get(info.description)
+  if (appel === undefined) return null
+  proc.agents.set(agentId, appel.cle)
+  proc.planchers.set(agentId, appel.plancher)
+  return appel.cle
 }
 
 export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())
@@ -135,15 +172,20 @@ const enSerie = <T>(tache: () => Promise<T>): Promise<T> => {
 }
 
 type EnAttentes = EnAttente[]
+type Titulaires = Record<string, { cle: string; t: number }>
 
-// Lecture-modification-écriture conditionnelle de la file du store (une autre session peut passer entre les deux) ; rend l'ancienne valeur.
-async function modifierFile($: Dollar, changer: (file: EnAttentes) => EnAttentes): Promise<EnAttentes> {
+// Lecture-modification-écriture conditionnelle d'une clé du store (une autre session peut passer entre les deux) ; rend l'ancienne valeur.
+async function modifierCle<T>($: Dollar, cle: string, defaut: T, changer: (v: T) => T): Promise<T> {
   for (let essai = 0; essai < 5; essai++) {
-    const lu = await $.store.get('file', { isVersioned: true })
-    const avant = (lu.value as EnAttentes | undefined) ?? []
-    if ((await $.store.set('file', changer(avant), { ifVersion: lu.version })).isSet) return avant
+    const lu = await $.store.get(cle, { isVersioned: true })
+    const avant = (lu.value as T | undefined) ?? defaut
+    if ((await $.store.set(cle, changer(avant), { ifVersion: lu.version })).isSet) return avant
   }
-  throw new Error('file du journal : conflits répétés')
+  throw new Error(`${cle} : conflits répétés`)
+}
+
+function modifierFile($: Dollar, changer: (file: EnAttentes) => EnAttentes): Promise<EnAttentes> {
+  return modifierCle($, 'file', [], changer)
 }
 
 // Écrit la ligne ; sinon la garde dans le store pour la prochaine session, et prévient une fois.
@@ -151,7 +193,7 @@ export function ecrireOuFile($: Dollar, cle: string, ligne: string): Promise<voi
   return enSerie(async () => {
     const date = aujourdhui()
     if (await ecrireLigne(fsDe($), proc.vault, cle, ligne, date)) return
-    await modifierFile($, (f) => [...f, { cle, ligne, date }])
+    await modifierFile($, (f) => borner([...f, { cle, ligne, date }]))
     if (!proc.aPrevenu) {
       proc.aPrevenu = true
       $.ui.toast('Journal Équipe : écriture impossible, nouvel essai à la prochaine session')
@@ -165,7 +207,7 @@ export function rejouer($: Dollar): Promise<void> {
     const prises = await modifierFile($, () => [])
     if (prises.length === 0) return
     const reste = await rejouerFile(fsDe($), proc.vault, prises)
-    if (reste.length > 0) await modifierFile($, (f) => [...f, ...reste])
+    if (reste.length > 0) await modifierFile($, (f) => borner([...f, ...reste]))
   })
 }
 
@@ -211,15 +253,20 @@ type AutoSession = { suspendu: boolean; compteur: number; precedent: string | nu
 // État Auto par session, dans le store comme `titulaires` : il survit à un /resume. Compteur à 3 au départ : la première bascule n'attend pas.
 export async function lireAutoSession($: Dollar): Promise<AutoSession> {
   const tout = ((await $.store.get('autoSession')) as Record<string, AutoSession> | undefined) ?? {}
-  return tout[await $.session.id()] ?? { suspendu: false, compteur: 3, precedent: null, retourInterdit: null, t: Date.now() }
+  return tout[await $.session.id()] ?? autoDefaut()
+}
+
+function autoDefaut(): AutoSession {
+  return { suspendu: false, compteur: 3, precedent: null, retourInterdit: null, t: Date.now() }
 }
 
 export async function ecrireAutoSession($: Dollar, patch: Partial<AutoSession>): Promise<void> {
   const sid = await $.session.id()
-  const tout = ((await $.store.get('autoSession')) as Record<string, AutoSession> | undefined) ?? {}
-  const valides = Object.fromEntries(Object.entries(tout).filter(([, v]) => Date.now() - v.t < JOURS_30))
-  valides[sid] = { ...(await lireAutoSession($)), ...patch, t: Date.now() }
-  await $.store.set('autoSession', valides)
+  await modifierCle<Record<string, AutoSession>>($, 'autoSession', {}, (tout) => {
+    const valides = Object.fromEntries(Object.entries(tout).filter(([, v]) => Date.now() - v.t < JOURS_30))
+    valides[sid] = { ...(tout[sid] ?? autoDefaut()), ...patch, t: Date.now() }
+    return valides
+  })
 }
 
 // Un choix manuel qui remplace un titulaire déjà présent suspend l'Auto ; le premier choix de la session en est le point de départ.
@@ -250,13 +297,14 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
   await update($, depuisReveil, () => VIDE)
   await update($, suggestion, () => null)
   await update($, passage, () => false)
-  await update($, autorisationPublication, () => false)
+  await viderAccords($)
   await update($, contextePending, () => cle !== null)
   const sid = await $.session.id()
-  const titulaires = ((await $.store.get('titulaires')) as Record<string, { cle: string; t: number }> | undefined) ?? {}
-  if (cle !== null) titulaires[sid] = { cle, t: Date.now() }
-  else delete titulaires[sid]
-  await $.store.set('titulaires', titulaires)
+  // Des conflits répétés ne doivent pas laisser le réveil à mi-chemin : le titulaire est déjà posé, seule la mémoire entre sessions manque.
+  await modifierCle<Titulaires>($, 'titulaires', {}, (tous) => {
+    const { [sid]: _, ...autres } = tous
+    return cle === null ? autres : { ...autres, [sid]: { cle, t: Date.now() } }
+  }).catch((err) => $.ui.log(`equipe-ia: titulaires ${String(err)}`, { to: 'debug' }))
   await figerSection($)
   await majStatut($)
   await rafraichir($)
@@ -265,10 +313,12 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
 // Restaure le titulaire d'une session reprise ; purge les entrées de plus de 30 jours.
 export async function restaurer($: Dollar): Promise<void> {
   const sid = await $.session.id()
-  const titulaires = ((await $.store.get('titulaires')) as Record<string, { cle: string; t: number }> | undefined) ?? {}
-  const valides = Object.fromEntries(Object.entries(titulaires).filter(([, v]) => Date.now() - v.t < JOURS_30))
-  if (Object.keys(valides).length !== Object.keys(titulaires).length) await $.store.set('titulaires', valides)
-  const t = valides[sid]
+  const purge = (t: Titulaires) => Object.fromEntries(Object.entries(t).filter(([, v]) => Date.now() - v.t < JOURS_30))
+  const tous = await modifierCle<Titulaires>($, 'titulaires', {}, purge).catch(async (err) => {
+    $.ui.log(`equipe-ia: titulaires ${String(err)}`, { to: 'debug' })
+    return purge(((await $.store.get('titulaires')) as Titulaires | undefined) ?? {})
+  })
+  const t = tous[sid]
   if (t && employe(t.cle)) await update($, titulaire, () => t.cle)
   await figerSection($)
   await majStatut($)

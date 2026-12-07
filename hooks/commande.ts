@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
+import type { Liberte } from '../src/fiche'
 import { MAX_APPELS, REFUS_LIMITE, ligneRendu, promptAppele, verifierAppel } from '../src/commande'
 import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
@@ -16,12 +17,13 @@ const DELAI_RENDU_MS = 10 * 60 * 1000
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
+const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 
 export const SPEC_OUTIL = {
   name: 'demander_a',
   description: "Demande un rendu à un autre employé de l'équipe (ex. le Créateur pour une palette ou un logo) : il travaille dans un sous-agent avec sa fiche et ses règles, et son rendu te revient en texte (résultat de l'outil, ou message du fil s'il tarde). Tu restes l'employé en place : finalise ensuite toi-même. Si le rendu n'est pas prêt en quelques secondes, l'outil le dit et le rendu arrive ensuite dans ce fil : attends-le sans le redemander. Pas dans un sous-agent, 3 appels par message au plus.",
-  isDeferred: false,
+  isDeferred: true,
   inputSchema: {
     type: 'object',
     properties: {
@@ -100,11 +102,13 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       const description = `${appele.nom} · ${courte} #${++proc.numero}`
       await update($, enCours, (l) => [...l, ligne])
       await rafraichir($)
+      // Le sous-agent ne peut pas être plus libre que l'appelant : sinon une délégation lèverait sa restriction.
+      const plancher = ((await read($, libertePosee)) ?? employe(demandeur)?.liberte ?? 'autonome') as Liberte
       let id: string | undefined
       try {
         const f = await lireFiche(fsDe($), proc.vault, cle)
-        const section = construireSection({ ...f, liberte: plusStricte(appele.liberte, f.liberte) })
-        proc.appeles.set(description, cle)
+        const section = construireSection({ ...f, liberte: plusStricte(plusStricte(appele.liberte, f.liberte), plancher) })
+        proc.appeles.set(description, { cle, plancher })
         const lance = await $.agent.spawn({ prompt: promptAppele({ section, demandeur: nomDemandeur, demande, contexte }), description, subagentType: 'general-purpose' })
         // Repli sur la liste des agents si le moteur ne rend pas l'id (le moteur d'essai ne le rend pas).
         id = lance.agentId ?? (await $.agent.list()).find((a) => a.description === description)?.id
@@ -118,6 +122,7 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       }
       const agent: string = id
       proc.agents.set(agent, cle)
+      proc.planchers.set(agent, plancher)
       const suivi: Suivi = { cle, demandeur: nomDemandeur, courte, ligne, description, detache: false, minuteur: $.clock.after(DELAI_RENDU_MS, () => void finirAppel($, agent, null)) }
       suivis.set(agent, suivi)
       const deja = proc.arrivees.get(agent)

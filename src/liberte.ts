@@ -6,7 +6,7 @@ export const plusStricte = (a: Liberte, b: Liberte): Liberte => (RANG[b] > RANG[
 
 export type Decision = { refuser?: string; avertir?: string }
 
-export const REFUS_PUBLICATION = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou écris « ok publie »'
+export const REFUS_PUBLICATION = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou réponds en commençant par « ok publie »'
 
 // Dans le sous-agent d'un employé appelé : le message nomme le cas exact et dit comment autoriser (le bouton du panneau n'y est pas toujours visible, « ok publie » marche toujours).
 export const REFUS_PUBLICATION_SOUS_AGENT = 'Publication à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
@@ -15,15 +15,42 @@ export const REFUS_DEPENSE_SOUS_AGENT = 'Dépense de crédits (ElevenLabs/Arcads
 const PUBLICATION = ['mcp__buffer__create_post', 'mcp__buffer__edit_post', 'mcp__claude_ai_HubSpot__manage_social_posts', 'mcp__claude_ai_Arcads__arcads_prepare_tiktok_post']
 const PUBLICATION_PREFIXES = ['mcp__plugin_small-business_tiktok__', 'mcp__claude_ai_Arcads__arcads_publish_']
 
-const LECTURE_SEULE = [
-  ...['send_message', 'reply', 'forward', 'create_draft'].map((n) => `mcp__claude_ai_Gmail__${n}`),
-  ...['create_post', 'edit_post', 'delete_post'].map((n) => `mcp__buffer__${n}`),
-]
-const LECTURE_SEULE_PREFIXES = ['mcp__claude_ai_HubSpot__manage_']
+// Lecture seule : liste blanche (tout ce qui n'y est pas est refusé).
+const OUTILS_LECTURE = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'mcp__equipe-ia__demander_a']
+const AGENTS_LECTURE = ['Explore', 'Plan']
+// Testé sur le nom de l'outil seul (après le dernier `__`) : le nom du serveur ne blanchit rien.
+const MCP_LECTURE = /(^|[_-])(get|list|read|view)[_-]|search|fetch|query/
+// graphql et sql peuvent porter une mutation ou une écriture : jamais en lecture seule.
+const MCP_ECRITURE = /graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec/
+const BASH_LECTURE = ['ls', 'cat', 'head', 'tail', 'grep', 'wc', 'pwd', 'echo', 'which', 'stat', 'du', 'df', 'diff', 'find', 'basename', 'dirname', 'realpath']
+const GIT_LECTURE = ['log', 'status', 'diff', 'show', 'rev-parse', 'ls-files', 'blame', 'describe', 'shortlog', 'grep', 'ls-tree', 'cat-file', 'rev-list']
+
+function segmentLecture(mots: string[]): boolean {
+  const [cmd, ...args] = mots
+  if (cmd === 'find') return !args.some((a) => /^-(exec|ok|delete|fprint|fls)/.test(a))
+  if (cmd !== 'git') return cmd !== undefined && BASH_LECTURE.includes(cmd)
+  let i = 0
+  while (args[i] === '--no-pager' || args[i] === '-C') i += args[i] === '-C' ? 2 : 1
+  // --output écrit un fichier ; -O (git grep) et --ext-diff/--textconv lancent un programme.
+  return GIT_LECTURE.includes(args[i] ?? '') && !args.some((a) => /^(--output|-O|--open-files-in-pager|--ext-diff|--textconv)/.test(a))
+}
+
+// Plusieurs commandes liées par && || ; | : chacune doit être une lecture. Ni redirection, ni substitution, ni arrière-plan, ni retour à la ligne.
+function bashLecture(commande: string): boolean {
+  if (/[<>`$\n\r]/.test(commande) || /&/.test(commande.replace(/&&/g, ''))) return false
+  return commande.split(/&&|\|\||;|\|/).every((seg) => segmentLecture(seg.trim().split(/\s+/)))
+}
+
+function lectureAutorisee(o: { outil: string; commande?: string; sousType?: string }): boolean {
+  if (OUTILS_LECTURE.includes(o.outil)) return true
+  if (o.outil === 'Agent') return AGENTS_LECTURE.includes(o.sousType ?? '')
+  if (o.outil === 'Bash') return bashLecture(o.commande ?? '')
+  const nom = o.outil.split('__').pop() ?? ''
+  return o.outil.startsWith('mcp__') && MCP_LECTURE.test(nom) && !MCP_ECRITURE.test(nom)
+}
 
 // `git` suivi d'options éventuelles (`-C dir`, `-c k=v`, `--no-pager`) puis de la sous-commande.
 const GIT = String.raw`\bgit(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+`
-const PUSH = new RegExp(GIT + String.raw`push\b`)
 const DESTRUCTIF = new RegExp(String.raw`\brm\s+-rf\b|` + GIT + String.raw`reset\s+--hard\b|` + GIT + String.raw`push\s+(?:.*\s)?(?:--force\b|-f\b)|\blaunchctl\s+(?:unload|bootout)\b|\bsudo\s`)
 
 const parNom = (outil: string, noms: string[], prefixes: string[]) => noms.includes(outil) || prefixes.some((p) => outil.startsWith(p))
@@ -37,17 +64,15 @@ export const estDepense = (outil: string): boolean => DEPENSE_SERVEURS.some((p) 
 
 export const REFUS_AGENT_SOUS_AGENT = 'Un seul niveau : un employé appelé ne lance pas de sous-agent (outil Agent refusé).'
 
-export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; autorisationPublication: boolean; enSousAgent?: boolean }): Decision {
+export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; sousType?: string; autorisationPublication: boolean; enSousAgent?: boolean }): Decision {
   if (o.enSousAgent && o.outil === 'Agent') return { refuser: REFUS_AGENT_SOUS_AGENT }
+  if (o.liberte === 'lecture-seule' && !lectureAutorisee(o))
+    return { refuser: o.outil === 'Bash' ? "Lecture seule : cette commande Bash n'est pas une lecture évidente (ls, cat, grep, git log/status/diff…), elle est refusée." : `Lecture seule : ${o.outil} est refusé (seuls les outils de lecture sont permis).` }
   if (o.enSousAgent && !o.autorisationPublication) {
     if (estPublication(o.outil)) return { refuser: REFUS_PUBLICATION_SOUS_AGENT }
     if (estDepense(o.outil)) return { refuser: REFUS_DEPENSE_SOUS_AGENT }
   }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
-  if (o.liberte === 'lecture-seule') {
-    if (parNom(o.outil, LECTURE_SEULE, LECTURE_SEULE_PREFIXES) || (o.outil === 'Bash' && PUSH.test(o.commande ?? '')))
-      return { refuser: `Lecture seule : ${o.outil === 'Bash' ? 'git push' : o.outil} est refusé pour le Veilleur.` }
-  }
   if (o.cle === 'maintenance' && o.outil === 'Bash' && DESTRUCTIF.test(o.commande ?? '')) return { avertir: 'Maintenance : commande destructrice, vérifie avant de continuer.' }
   return {}
 }
@@ -61,4 +86,5 @@ export function ajouterTrailer(commande: string, nom: string): string | null {
   return `${commande.trimEnd()} --trailer "Employé: ${nom}"`
 }
 
-export const estAccordPublication = (message: string): boolean => /\bok\s+publie\b/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))
+// « ok publie » en tête seulement : citée ou au milieu d'une phrase, l'expression n'accorde rien.
+export const estAccordPublication = (message: string): boolean => /^\s*ok\s+publie\b/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))

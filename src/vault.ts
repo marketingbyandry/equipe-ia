@@ -12,7 +12,13 @@ export interface Fs {
   writeIf(p: string, s: string, version: number | null): Promise<boolean>
 }
 
-export type EnAttente = { cle: string; ligne: string; date: string }
+export type EnAttente = { cle: string; ligne: string; date: string; essais?: number }
+
+// Une ligne qui n'arrive jamais à s'écrire ne revient pas sans fin : 5 essais ou 30 jours, et la file garde les 200 plus récentes.
+export const MAX_FILE = 200
+const MAX_ESSAIS = 5
+const JOURS_30 = 30 * 24 * 3600 * 1000
+export const borner = (file: EnAttente[]): EnAttente[] => file.slice(-MAX_FILE)
 
 const DOSSIER = 'Agents HQ/Équipe'
 const nfc = (s: string) => s.normalize('NFC')
@@ -77,8 +83,12 @@ export async function ecrireLigne(fs: Fs, vault: string, cle: string, ligne: str
   return false
 }
 
-export async function rejouerFile(fs: Fs, vault: string, file: EnAttente[]): Promise<EnAttente[]> {
+export async function rejouerFile(fs: Fs, vault: string, file: EnAttente[], maintenant: number = Date.now()): Promise<EnAttente[]> {
   const reste: EnAttente[] = []
-  for (const x of file) if (!(await ecrireLigne(fs, vault, x.cle, x.ligne, x.date))) reste.push(x)
+  for (const x of file) {
+    if (await ecrireLigne(fs, vault, x.cle, x.ligne, x.date)) continue
+    const essais = (x.essais ?? 0) + 1
+    if (essais < MAX_ESSAIS && maintenant - Date.parse(x.date) < JOURS_30) reste.push({ ...x, essais })
+  }
   return reste
 }
