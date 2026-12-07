@@ -75,3 +75,10 @@ test('emprunts valides : offerts en plus de la boîte', () => {
   expect(outilOffert('mcp__claude_ai_Figma__get_design_context', b)).toBe(true)
   expect(outilOffert('mcp__claude_ai_Figma__use_figma', b)).toBe(false)
 })
+
+test('emprunts : la casse et l étoile ne contournent pas la lecture', () => {
+  const mal = ['mcp__claude_ai_Gmail__SEND_MESSAGE', 'mcp__claude_ai_Gmail__s*', 'mcp__claude_ai_Gmail__Reply', 'mcp__x__g*', 'mcp__x__*_message', 'mcp__x__get*', 'mcp__x__get_*_send', 'mcp__x__GET_CREATE_*']
+  expect(empruntsValides(mal)).toEqual({ valides: [], ignores: mal })
+  expect(empruntsValides(['mcp__x__get_*', 'mcp__x__list_pages*', 'mcp__x__read_file_content']).ignores).toEqual([])
+  expect(outilOffert('mcp__claude_ai_Gmail__send_message', boite([], [], ['mcp__claude_ai_Gmail__SEND_MESSAGE']))).toBe(false)
+})

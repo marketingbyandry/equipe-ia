@@ -1,6 +1,6 @@
 // Filtrage de la session principale : socle commun ∪ boîte du titulaire (note « attribution des outils v2 », règle : un outil, un propriétaire).
 // Un outil natif (nom sans `mcp__`) n'est jamais filtré ; les skills et agents du socle viennent de la même note.
-import { MCP_ECRITURE, estDepense, estPublication } from './liberte'
+import { MCP_ECRITURE, estDepense, estEnvoi, estPublication } from './liberte'
 
 export interface Boite {
   outils: string[]
@@ -29,7 +29,11 @@ const LIBELLES: Record<string, string[]> = {
 }
 
 const bas = (s: string) => s.toLowerCase()
-const motif = (m: string, nom: string): boolean => (m.endsWith('*') ? bas(nom).startsWith(bas(m).slice(0, -1)) : bas(nom) === bas(m))
+// Un nom d'outil MCP est sensible à la casse (`SEND_MESSAGE` n'est pas `send_message`) ; skills et agents non.
+const motif = (m: string, nom: string): boolean => {
+  const [a, b] = m.startsWith('mcp__') ? [nom, m] : [bas(nom), bas(m)]
+  return b.endsWith('*') ? a.startsWith(b.slice(0, -1)) : a === b
+}
 const slug = (s: string) => bas(s).replace(/[\s_]+/g, '-')
 // `claude_ai_Gmail` -> gmail ; `plugin_small-business_zoho-desk` -> zoho-desk.
 const serveur = (outil: string) => slug((outil.split('__')[1] ?? '').replace(/^claude_ai_/, '').replace(/^plugin_[^_]+_/, ''))
@@ -41,8 +45,10 @@ export function empruntsValides(emprunts: readonly string[]): { valides: string[
   const valides: string[] = []
   const ignores: string[] = []
   for (const e of emprunts) {
-    const queue = e.split('__').slice(2).join('__')
-    const lecture = e.startsWith('mcp__') ? queue !== '' && !queue.startsWith('*') && !MCP_ECRITURE.test(queue) && !estPublication(e) && !estDepense(e) : /^[a-z0-9][a-z0-9:_*-]*$/.test(e)
+    const queue = e.split('__').slice(2).join('__').toLowerCase()
+    // Une étoile n'est admise qu'en fin de nom, après un préfixe de lecture complet (`get_*`, `list_pages*`).
+    const etoileSure = !queue.includes('*') || /^(get|list|read|view|search)_[^*]*\*?$/.test(queue)
+    const lecture = e.startsWith('mcp__') ? queue !== '' && etoileSure && !MCP_ECRITURE.test(queue) && !estEnvoi(e.toLowerCase()) && !estPublication(e) && !estDepense(e) : /^[a-z0-9][a-z0-9:_*-]*$/.test(e)
     ;(lecture ? valides : ignores).push(e)
   }
   return { valides, ignores }
