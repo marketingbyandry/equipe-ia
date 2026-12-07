@@ -6,7 +6,7 @@ import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
 import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
-import { ajouterTrailer, decider, estAccordPublication, estDepense, estPublication, plusStricte } from '../src/liberte'
+import { ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, plusStricte } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
@@ -123,7 +123,7 @@ export const register: Register = (on, options) => {
         if (a.reste === '') return { drop: `${employe(a.cle)?.nom ?? a.cle} réveillé : écris la suite de ta demande.` }
         texte = a.reste
       }
-      await majAccords($, estAccordPublication(texte))
+      await majAccords($, estAccordPublication(texte) || estAccordEnvoi(texte), estAccordEnvoi(texte))
       // Avant le premier message du titulaire : la passation journalise le sortant sans ce message, qui appartient à l'entrant.
       const bascule =
         a === null &&
@@ -186,7 +186,7 @@ export const register: Register = (on, options) => {
       const outil: string = e.tool
       if (emp) {
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
-        const soumis = (effective === 'demande-d-abord' && estPublication(outil)) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil)))
+        const soumis = (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil)))
         const autorisee = soumis && (await consommerAccord($, emp.cle, outil))
         const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined })
         if (d.refuser !== undefined) {

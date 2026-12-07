@@ -6,7 +6,7 @@ import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
 import type { Liberte } from '../src/fiche'
 import { boite, empruntsValides } from '../src/filtrage'
-import { plusStricte } from '../src/liberte'
+import { estEnvoi, plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
 import { borner, ecrireLigne, rejouerFile } from '../src/vault'
@@ -71,10 +71,11 @@ export async function noterRefus($: Dollar, cle: string, outil: string): Promise
 }
 
 // Message d'Antoine : un accord convertit les refus en attente, tout autre message les périme (les accords déjà donnés, eux, tombent en fin de tour).
-export async function majAccords($: Dollar, accord: boolean): Promise<void> {
+// `envoi` : l'accord est un « ok envoie » (ou le bouton d'envoi) : il ne convertit que les refus d'envoi, « ok publie » que les autres.
+export async function majAccords($: Dollar, accord: boolean, envoi = false): Promise<void> {
   const attente = await read($, refusPublication)
   await update($, refusPublication, () => [])
-  if (accord) await update($, accordsPublication, () => attente)
+  if (accord) await update($, accordsPublication, () => attente.filter((d) => estEnvoi(d.outil) === envoi))
 }
 
 // Consomme l'accord de (cle, outil) dans le callback d'update : deux appels parallèles, un seul passe.

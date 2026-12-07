@@ -99,7 +99,10 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
           <Text key={`en-cours-${i}`} dimColor>{`en cours : ${t}`}</Text>
         ))}
         {actif?.liberte === 'demande-d-abord' && (
-          <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => majAccords($, true))} />
+          <Box>
+            <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => majAccords($, true))} />
+            <Button key="autoriser-envoi" label="Autoriser un envoi" onPress={() => agir($, 'autoriser-envoi', () => majAccords($, true, true))} />
+          </Box>
         )}
         <Button key="auto" label={`Auto : ${auto ? 'oui' : 'non'}`} variant={auto ? 'primary' : undefined} onPress={() => agir($, 'auto', () => basculerAuto($))} />
         <Button key="filtrage" label={`Filtrage : ${filtrage ? 'oui' : 'non'}`} variant={filtrage ? 'primary' : undefined} onPress={() => agir($, 'filtrage', () => basculerFiltrage($))} />
