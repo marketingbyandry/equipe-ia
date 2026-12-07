@@ -47,7 +47,7 @@ export async function enregistrerEmploye($: Dollar, cle: string, planchers: Libe
   const e = employe(cle)!
   const f = await lireFiche(fsDe($), proc.vault, cle)
   const noms = (await $.tool.list()).map((t) => t.name)
-  const tools = outilsAppele([...f.outils, ...empruntsValides(f.emprunts).valides], noms)
+  const tools = outilsAppele(cle, [...f.outils, ...empruntsValides(f.emprunts).valides], noms)
   const types: string[] = []
   for (const plancher of planchers) {
     const section = construireSection({ ...f, liberte: plusStricte(plusStricte(e.liberte, f.liberte), plancher) })
