@@ -19,7 +19,7 @@ function elements(liste: string): string[] {
     } else courant += c
   }
   items.push(courant)
-  return items.map((i) => i.replace(/\([^)]*\)/g, '').replace(/`/g, '').trim()).filter((i) => i !== '')
+  return items.map((i) => i.replace(/\([^)]*\)/g, '').replace(/`/g, '').replace(/\s*\.$/, '').trim()).filter((i) => i !== '')
 }
 
 // Par employé (section `### <Nom>`) : `outils` = Skills + Connecteurs/MCP, `agents` = Agents.

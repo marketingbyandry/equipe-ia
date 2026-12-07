@@ -132,3 +132,7 @@ test('compléments d Antoine : ajoutés une fois, aux employés absents de la no
   expect(a.analyste?.outils).toContain('posthog:*')
   expect(a.marketeur?.outils).toEqual(['page-cro', 'analytics', 'pricing'])
 })
+
+test('extraireAttribution : le point final d une phrase n entre pas dans le nom', () => {
+  expect(extraireAttribution("### Plume\n- MCP : Slack, publication Arcads (`arcads_publish_*`).\n").plume?.outils).toEqual(['Slack', 'publication Arcads'])
+})
