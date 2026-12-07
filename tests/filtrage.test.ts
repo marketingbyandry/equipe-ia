@@ -56,3 +56,10 @@ test('skill_listing : rien d offert -> null ; entête avant la première ligne c
   expect(filtrerListeSkills('- zzz: x', boite([], []))).toBeNull()
   expect(filtrerListeSkills('Skills :\n- cap: Cap.\n- zzz: x', boite([], []))).toBe('Skills :\n- cap: Cap.')
 })
+
+test('libellés de la table : Mailchimp, Apollo, Monday, Intercom en lecture', () => {
+  expect(outilOffert('mcp__plugin_small-business_intuit-mailchimp__list', boite(['Mailchimp'], []))).toBe(true)
+  expect(outilOffert('mcp__plugin_small-business_apollo-io__x', boite(['Apollo'], []))).toBe(true)
+  expect(outilOffert('mcp__plugin_small-business_monday-com__x', boite(['Monday'], []))).toBe(true)
+  expect(outilOffert('mcp__plugin_product-management_intercom__x', boite(['Intercom en lecture'], []))).toBe(true)
+})

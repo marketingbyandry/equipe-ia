@@ -19,6 +19,10 @@ const LIBELLES: Record<string, string[]> = {
   'Notion pages': ['mcp__notion__notion-create-pages', 'mcp__notion__notion-update-page', 'mcp__notion__notion-fetch', 'mcp__notion__notion-search'],
   'publication Arcads': ['mcp__claude_ai_Arcads__arcads_publish_*', 'mcp__claude_ai_Arcads__arcads_prepare_tiktok_post'],
   'Google Calendar': ['mcp__claude_ai_Google_Calendar__*'],
+  'Intercom en lecture': ['mcp__plugin_product-management_intercom__*'],
+  Mailchimp: ['mcp__plugin_small-business_intuit-mailchimp__*'],
+  Apollo: ['mcp__plugin_small-business_apollo-io__*'],
+  Monday: ['mcp__plugin_small-business_monday-com__*'],
   PostHog: ['mcp__claude_ai_Posthog__*'],
 }
 

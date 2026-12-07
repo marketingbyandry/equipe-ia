@@ -139,3 +139,7 @@ test('compléments d Antoine : ajoutés une fois, aux employés absents de la no
 test('extraireAttribution : le point final d une phrase n entre pas dans le nom', () => {
   expect(extraireAttribution("### Plume\n- MCP : Slack, publication Arcads (`arcads_publish_*`).\n").plume?.outils).toEqual(['Slack', 'publication Arcads'])
 })
+
+test('extraireAttribution : une phrase qui suit la liste (« . En option : X ») est écartée', () => {
+  expect(extraireAttribution('### Builder\n- Skills : `run`, `small-business:build-connector`. En option : Ponytail.\n').builder?.outils).toEqual(['run', 'small-business:build-connector'])
+})
