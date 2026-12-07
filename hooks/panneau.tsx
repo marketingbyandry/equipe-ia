@@ -6,14 +6,13 @@ import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { chaine, nomDe } from '../src/reveil'
 import { empruntsValides } from '../src/filtrage'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, aujourdhui, autoActif, basculerAuto, basculerFiltrage, filtrageActif, demarrerCombo, employe, fsDe, passer, proc, rafraichir, reveiller, suspendreSiRemplace } from './actions'
+import { PANNEAU, aujourdhui, autoActif, basculerAuto, basculerFiltrage, filtrageActif, demarrerCombo, employe, fsDe, majAccords, passer, proc, rafraichir, reveiller, suspendreSiRemplace } from './actions'
 import type { Dollar } from './actions'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
 const combo = atom({ plugin: 'equipe-ia', key: 'combo' } as const, null as Combo | null, { shape: 'combo-1' })
 const ignores = atom({ plugin: 'equipe-ia', key: 'ignores' } as const, [] as string[], { shape: 'ignores-1' })
-const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
@@ -100,7 +99,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
           <Text key={`en-cours-${i}`} dimColor>{`en cours : ${t}`}</Text>
         ))}
         {actif?.liberte === 'demande-d-abord' && (
-          <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => update($, autorisationPublication, () => true).then(() => undefined))} />
+          <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => majAccords($, true))} />
         )}
         <Button key="auto" label={`Auto : ${auto ? 'oui' : 'non'}`} variant={auto ? 'primary' : undefined} onPress={() => agir($, 'auto', () => basculerAuto($))} />
         <Button key="filtrage" label={`Filtrage : ${filtrage ? 'oui' : 'non'}`} variant={filtrage ? 'primary' : undefined} onPress={() => agir($, 'filtrage', () => basculerFiltrage($))} />

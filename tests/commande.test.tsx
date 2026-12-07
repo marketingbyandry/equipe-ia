@@ -30,6 +30,8 @@ test('l’outil demander_a est déclaré au démarrage avec son schéma', async 
   const o = m.outilsDeclares.find((x) => x.name === 'demander_a')
   expect(o.inputSchema.required).toEqual(['employe', 'demande'])
   expect(Object.keys(o.inputSchema.properties)).toEqual(['employe', 'demande', 'contexte'])
+  // Différé : l'outil ne charge son schéma qu'à la demande, il n'alourdit pas chaque requête.
+  expect(o.isDeferred).toBe(true)
 })
 
 test('appel normal : rendu renvoyé, titulaire inchangé, toast, journal et interventions', async ($, on) => {
@@ -288,15 +290,27 @@ test('Agent refusé dans le sous-agent appelé ; Raylight non lecture demande l�
 
 test('l’accord « ok publie » ne vaut que pour le tour : fin de tour, il est périmé', async ($, on) => {
   const v: any[] = []
-  const m = await demarrerCommande($, on)
+  const m = await demarrerCommande($, on, 'builder', async (id) => {
+    v.push((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image', agentId: id })).deny)
+  })
+  await demanderA($, { employe: 'createur', demande: 'visuel' })
   await dire($, 'ok publie')
   await reponse($, 'fait')
-  m.surSpawn = async (id) => {
-    v.push((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image', agentId: id })).deny)
-    return RENDU
-  }
-  await demanderA($, { employe: 'createur', demande: 'visuel' })
+  await demanderA($, { employe: 'createur', demande: 'visuel 2' })
+  expect(m.spawns).toHaveLength(2)
   expect(v[0]).toContain('Dépense de crédits')
+  expect(v[1]).toContain('Dépense de crédits')
+})
+
+test('l’accord est propre à l’employé refusé : celui du cm ne sert pas au sous-agent appelé', async ($, on) => {
+  const v: any[] = []
+  await demarrerCommande($, on, 'cm', async (id) => {
+    v.push((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: id })).deny)
+  })
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeDefined()
+  await dire($, 'ok publie')
+  await demanderA($, { employe: 'createur', demande: 'visuel' })
+  expect(v[0]).toContain('Publication')
 })
 
 test('tour principal interrompu : l’attente est purgée, l’agent arrêté, la ligne « en cours » part', async ($, on) => {
@@ -316,4 +330,35 @@ test('tour principal interrompu : l’attente est purgée, l’agent arrêté, l
   expect(m.appels.some((a: any) => a.tool === 'TaskStop')).toBe(true)
   expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag1' })).deny).toContain('plus attendu')
   await ui.unmount()
+})
+
+test('un sous-agent non identifié né pendant un appel en cours est refusé (pas la liberté du titulaire)', async ($, on) => {
+  let verdict: any
+  await demarrerCommande($, on, 'builder', async () => {
+    verdict = (await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: 'ag-etranger' })).deny
+  })
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(verdict).toContain('non identifié')
+})
+
+test('délégation : le sous-agent reçoit la liberté la plus stricte entre l’appelant et l’appelé', async ($, on) => {
+  const v: any[] = []
+  const m = await demarrerCommande($, on, 'veilleur', async (id) => {
+    v.push((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: id })).deny)
+    v.push((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: id })).deny)
+  })
+  // Builder est autonome : sans plancher, le Veilleur contournerait sa lecture seule en lui déléguant.
+  await demanderA($, { employe: 'builder', demande: 'écris le fichier' })
+  expect(m.types.get('equipe-ia:builder').prompt).toContain('Liberté : lecture-seule')
+  expect(v[0]).toContain('Lecture seule')
+  expect(v[1]).toBeUndefined()
+})
+
+test('délégation : un appelant autonome n’affaiblit pas la liberté de l’appelé', async ($, on) => {
+  const v: any[] = []
+  await demarrerCommande($, on, 'builder', async (id) => {
+    v.push((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: id })).deny)
+  })
+  await demanderA($, { employe: 'veilleur', demande: 'veille' })
+  expect(v[0]).toContain('Lecture seule')
 })

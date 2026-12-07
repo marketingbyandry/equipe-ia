@@ -1,5 +1,6 @@
 export type Combo = { id: string; index: number }
 export type Boite = { outils: string[]; agents: string[] }
+export type Demande = { cle: string; outil: string }
 export type DepuisReveil = { premierMessage: string | null; fait: string | null; prs: string[] }
 
 declare module 'claude-code' {
@@ -10,8 +11,9 @@ declare module 'claude-code' {
       combo: Shaped<Combo | null>
       // Employés dont la suggestion est masquée jusqu'à la fin de la session.
       ignores: Shaped<string[]>
-      // Une publication autorisée, consommée par le premier appel qui la porte.
-      autorisationPublication: boolean
+      // Refus de publication ou de dépense notés depuis le dernier message d'Antoine, et accords (employé, outil) que « ok publie » en a tirés.
+      refusPublication: Shaped<Demande[]>
+      accordsPublication: Shaped<Demande[]>
       // Employé proposé par la bande (null : aucune).
       suggestion: string | null
       // La bande propose « Passer à <suivant> ».

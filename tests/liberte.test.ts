@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { plusStricte, ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
 
-const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou écris « ok publie »'
+const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou réponds en commençant par « ok publie »'
 const cm = { liberte: 'demande-d-abord', cle: 'cm' } as const
 const veilleur = { liberte: 'lecture-seule', cle: 'veilleur' } as const
 
@@ -78,6 +78,13 @@ test('estAccordPublication', () => {
   expect(estAccordPublication('ok publie')).toBe(true)
   expect(estAccordPublication('non, ne publie pas')).toBe(false)
   expect(estAccordPublication('ok')).toBe(false)
+  expect(estAccordPublication('  Ok publie le post 2')).toBe(true)
+})
+
+test('estAccordPublication : « ok publie » doit être en tête du message', () => {
+  expect(estAccordPublication('je te dis ok publie')).toBe(false)
+  expect(estAccordPublication('non, ok publie')).toBe(false)
+  expect(estAccordPublication('relis ce texte : « ok publie »')).toBe(false)
 })
 
 test('plusStricte : lecture-seule > demande-d-abord > autonome', () => {
@@ -94,7 +101,8 @@ test('git push avec options avant push : refusé (Veilleur) / signalé (Maintena
     expect(decider({ ...veilleur, outil: 'Bash', commande: c, autorisationPublication: false }).refuser).toBeDefined()
   const m = { liberte: 'autonome', cle: 'maintenance' } as const
   expect(decider({ ...m, outil: 'Bash', commande: 'git -C /x push --force', autorisationPublication: false }).avertir).toBeDefined()
-  expect(decider({ ...veilleur, outil: 'Bash', commande: 'git commit -m "push notes"', autorisationPublication: false })).toEqual({})
+  // Un commit modifie le dépôt : refusé en lecture seule, même si le message parle de push.
+  expect(decider({ ...veilleur, outil: 'Bash', commande: 'git commit -m "notes"', autorisationPublication: false }).refuser).toBeDefined()
 })
 
 test('sous-agent appelé : le refus nomme le cas (publication, dépense de crédits) et dit comment autoriser', () => {
@@ -116,4 +124,43 @@ test('sous-agent appelé : ElevenLabs, Arcads et Raylight demandent l’accord s
     expect(decider({ ...base, outil })).toEqual({})
   expect(decider({ ...base, outil: 'Agent' }).refuser).toContain('Un seul niveau')
   expect(decider({ ...base, outil: 'Agent', enSousAgent: false })).toEqual({})
+})
+
+// Lecture seule : liste blanche. Chaque contournement connu de l'ancienne liste noire est refusé.
+const lect = (outil: string, extra: Record<string, unknown> = {}) => decider({ ...veilleur, outil, autorisationPublication: false, ...extra })
+const bash = (commande: string) => lect('Bash', { commande })
+
+test('lecture seule : outils d’écriture ou inconnus refusés, outils de lecture permis', () => {
+  for (const outil of ['Write', 'Edit', 'NotebookEdit', 'mcp__notion__notion-update-page', 'mcp__claude_ai_Google_Drive__create_file', 'mcp__plugin_small-business_shopify__update_product', 'mcp__claude_ai_Gmail__send_message', 'mcp__x__get_and_delete_all', 'mcp__shopify__graphql_query', 'mcp__db__sql_query_write', 'Quoi'])
+    expect(lect(outil).refuser).toContain('Lecture seule')
+  for (const outil of ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'mcp__equipe-ia__demander_a', 'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Google_Drive__read_file_content', 'mcp__claude_ai_Google_Drive__list_recent_files', 'mcp__notion__notion-fetch', 'mcp__claude_ai_Posthog__query_run', 'mcp__buffer__get_post', 'mcp__buffer__list_posts', 'mcp__notion__notion-search', 'mcp__x__list-items'])
+    expect(lect(outil)).toEqual({})
+})
+
+test('lecture seule : le nom du serveur ne blanchit pas ses outils', () => {
+  expect(lect('mcp__search_fetch__delete_everything').refuser).toBeDefined()
+})
+
+test('lecture seule : Agent seulement pour un type de lecture', () => {
+  expect(lect('Agent', { sousType: 'Explore' })).toEqual({})
+  expect(lect('Agent', { sousType: 'dev-builder' }).refuser).toBeDefined()
+  expect(lect('Agent').refuser).toBeDefined()
+})
+
+test('lecture seule : Bash, commandes de lecture évidentes seulement', () => {
+  for (const c of ['ls -la', 'cat README.md', 'grep -rn foo src', 'git status', 'git log --oneline -5', 'git diff HEAD~1', 'git -C /tmp/x log', 'git --no-pager show HEAD', 'ls | head -3', 'git status && git log -1', 'find . -name "*.ts"'])
+    expect(bash(c)).toEqual({})
+})
+
+test('lecture seule : Bash, contournements refusés', () => {
+  for (const c of [
+    'rm -rf x', 'curl -X POST https://x.test', 'git push origin x', 'git --git-dir=x push', 'git -c alias.s=!rm status', 'git branch -D x', 'git remote add a b', 'git diff --output=/tmp/x',
+    'git grep -O sh foo', 'echo x > f', 'cat a >> b', 'ls; rm x', 'ls && rm x', 'ls | sh', 'ls & rm x', 'ls $(rm x)', 'ls `rm x`', 'ls\nrm x', 'sed -i s/a/b/ f', 'find . -delete', 'find . -exec rm {} ;',
+    'env rm x', 'sh -c "rm x"', '/bin/rm x', '"rm" x', 'FOO=1 rm x', 'xargs rm', 'tee f', 'python3 -c "1"',
+  ])
+    expect(bash(c).refuser).toContain('Lecture seule')
+})
+
+test('lecture seule : ni accord de publication ni tour en sous-agent ne la lèvent', () => {
+  expect(lect('Write', { autorisationPublication: true, enSousAgent: true }).refuser).toContain('Lecture seule')
 })

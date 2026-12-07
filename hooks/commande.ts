@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
+import type { Liberte } from '../src/fiche'
 import { EMPLOYES } from '../src/equipe'
 import { empruntsValides } from '../src/filtrage'
 import { MAX_APPELS, REFUS_LIMITE, ligneRendu, outilsAppele, promptAppele, promptSysteme, verifierAppel } from '../src/commande'
@@ -18,12 +19,13 @@ const DELAI_RENDU_MS = 10 * 60 * 1000
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
+const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 
 export const SPEC_OUTIL = {
   name: 'demander_a',
   description: "Demande un rendu à un autre employé de l'équipe (ex. le Créateur pour une palette ou un logo) : il travaille dans un sous-agent avec sa fiche et ses règles, et son rendu te revient en texte (résultat de l'outil, ou message du fil s'il tarde). Tu restes l'employé en place : finalise ensuite toi-même. Si le rendu n'est pas prêt en quelques secondes, l'outil le dit et le rendu arrive ensuite dans ce fil : attends-le sans le redemander. Pas dans un sous-agent, 3 appels par message au plus.",
-  isDeferred: false,
+  isDeferred: true,
   inputSchema: {
     type: 'object',
     properties: {
@@ -40,10 +42,11 @@ type Suivi = { cle: string; demandeur: string; courte: string; ligne: string; de
 const suivis = new Map<string, Suivi>()
 
 // Type d'agent `equipe-ia:<cle>` : section de réveil lue maintenant, outils MCP listés maintenant (un serveur connecté depuis le démarrage y entre) ; rend son nom complet.
-export async function enregistrerEmploye($: Dollar, cle: string): Promise<string> {
+// `plancher` : liberté de l'appelant, que l'appelé ne dépasse pas (la même règle que la garde de tool.call).
+export async function enregistrerEmploye($: Dollar, cle: string, plancher: Liberte = 'autonome'): Promise<string> {
   const e = employe(cle)!
   const f = await lireFiche(fsDe($), proc.vault, cle)
-  const section = construireSection({ ...f, liberte: plusStricte(e.liberte, f.liberte) })
+  const section = construireSection({ ...f, liberte: plusStricte(plusStricte(e.liberte, f.liberte), plancher) })
   const noms = (await $.tool.list()).map((t) => t.name)
   const r = await $.agent.register({ name: cle, description: `${e.nom} : ${e.mission}`, prompt: promptSysteme(section), tools: outilsAppele([...f.outils, ...empruntsValides(f.emprunts).valides], noms), omitClaudeMd: true })
   return r.agent
@@ -117,10 +120,12 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       const description = `${appele.nom} · ${courte} #${++proc.numero}`
       await update($, enCours, (l) => [...l, ligne])
       await rafraichir($)
+      // Le sous-agent ne peut pas être plus libre que l'appelant : sinon une délégation lèverait sa restriction.
+      const plancher = ((await read($, libertePosee)) ?? employe(demandeur)?.liberte ?? 'autonome') as Liberte
       let id: string | undefined
       try {
-        const type = await enregistrerEmploye($, cle)
-        proc.appeles.set(description, cle)
+        const type = await enregistrerEmploye($, cle, plancher)
+        proc.appeles.set(description, { cle, plancher })
         const lance = await $.agent.spawn({ prompt: promptAppele({ demandeur: nomDemandeur, demande, contexte }), description, subagentType: type })
         // Repli sur la liste des agents si le moteur ne rend pas l'id (le moteur d'essai ne le rend pas).
         id = lance.agentId ?? (await $.agent.list()).find((a) => a.description === description)?.id
@@ -134,6 +139,7 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       }
       const agent: string = id
       proc.agents.set(agent, cle)
+      proc.planchers.set(agent, plancher)
       const suivi: Suivi = { cle, demandeur: nomDemandeur, courte, ligne, description, detache: false, minuteur: $.clock.after(DELAI_RENDU_MS, () => void finirAppel($, agent, null)) }
       suivis.set(agent, suivi)
       const deja = proc.arrivees.get(agent)

@@ -306,14 +306,47 @@ test('rejeu : une session qui a déjà vidé la file ne la rejoue pas une second
   expect(m.store.get('file')).toEqual([])
 })
 
-test('deux publications en parallèle après « ok publie » : une seule passe', async ($, on) => {
+test('deux publications en parallèle après refus puis « ok publie » : une seule passe', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@cm programme')
+  const post = () => $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })
+  expect((await post()).deny).toBeDefined()
+  await dire($, 'ok publie')
+  const r = await Promise.all([post(), post()])
+  expect(r.filter((x: any) => x.deny === undefined)).toHaveLength(1)
+})
+
+test('accord ciblé : « ok publie » sans refus en attente n’ouvre rien', async ($, on) => {
   brancher(on)
   await demarrer($)
   await dire($, '@cm programme')
   await dire($, 'ok publie')
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeDefined()
+})
+
+test('accord ciblé : il ne vaut que pour l’outil refusé', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@cm programme')
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeDefined()
+  await dire($, 'ok publie')
+  expect((await $.tool.call({ tool: 'mcp__buffer__edit_post', text: 'x' })).deny).toBeDefined()
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeUndefined()
+})
+
+test('accord ciblé : « ok publie » doit être en tête du message, et un autre message périme le refus', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@cm programme')
   const post = () => $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })
-  const r = await Promise.all([post(), post()])
-  expect(r.filter((x: any) => x.deny === undefined)).toHaveLength(1)
+  expect((await post()).deny).toBeDefined()
+  await dire($, 'je te dis ok publie')
+  expect((await post()).deny).toBeDefined()
+  // Un refus d'avant un autre message ne compte plus : « ok publie » n'ouvre rien.
+  await dire($, 'bonjour')
+  await dire($, 'ok publie')
+  expect((await post()).deny).toBeDefined()
 })
 
 test('délégation refusée par le moteur : rien dans le journal', async ($, on) => {
@@ -332,4 +365,44 @@ test('prompt venu du SDK (claude -p) : @nom réveille aussi ; une notification d
   expect(m.statuts.at(-1)).toBeUndefined()
   await $.prompt.submit({ text: '@plume go', origin: { kind: 'sdk' }, wait: false })
   expect(m.statuts.at(-1)).toBe('◆ Plume')
+})
+
+// Une autre session écrit la clé entre notre lecture et notre écriture : son entrée doit survivre.
+for (const cle of ['titulaires', 'autoSession'] as const) {
+  test(`${cle} : l’entrée d’une autre session qui passe entre lecture et écriture survit`, async ($, on) => {
+    const m = brancher(on)
+    await demarrer($)
+    let fait = false
+    m.avant = (cible) => {
+      if (cible === 'store:' + cle && !fait) {
+        fait = true
+        m.store.set(cle, { autre: cle === 'titulaires' ? { cle: 'chef', t: Date.now() } : { suspendu: false, compteur: 0, precedent: null, retourInterdit: null, t: Date.now() } })
+        m.versions.set('store:' + cle, 9)
+      }
+    }
+    await dire($, '@builder go')
+    expect(Object.keys(m.store.get(cle) as object).sort()).toEqual(['autre', 's1'])
+  })
+}
+
+test('Veilleur : écriture, Notion et délégation à un employé refusées ; lecture et Explore permis', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@veilleur surveille')
+  expect((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y' })).deny).toContain('Lecture seule')
+  expect((await $.tool.call({ tool: 'mcp__notion__notion-update-page' })).deny).toContain('Lecture seule')
+  expect((await $.tool.call({ tool: 'Agent', subagent_type: 'dev-builder', description: 'Corriger', prompt: 'x' })).deny).toContain('Lecture seule')
+  expect((await $.tool.call({ tool: 'Agent', subagent_type: 'Explore', description: 'Chercher', prompt: 'x' })).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x' })).deny).toBeUndefined()
+})
+
+test('titulaires : conflits répétés du store, le réveil va quand même jusqu’au bout', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  let n = 100
+  m.avant = (cible) => {
+    if (cible === 'store:titulaires') m.versions.set('store:titulaires', n++)
+  }
+  await dire($, '@builder go')
+  expect(m.statuts.at(-1)).toBe('◆ Builder')
 })

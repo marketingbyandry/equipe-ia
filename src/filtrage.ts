@@ -1,6 +1,6 @@
 // Filtrage de la session principale : socle commun ∪ boîte du titulaire (note « attribution des outils v2 », règle : un outil, un propriétaire).
 // Un outil natif (nom sans `mcp__`) n'est jamais filtré ; les skills et agents du socle viennent de la même note.
-import { estDepense, estPublication } from './liberte'
+import { MCP_ECRITURE, estDepense, estPublication } from './liberte'
 
 export interface Boite {
   outils: string[]
@@ -36,15 +36,13 @@ const serveur = (outil: string) => slug((outil.split('__')[1] ?? '').replace(/^c
 
 export const boite = (outils: readonly string[], agents: readonly string[], emprunts: readonly string[] = []): Boite => ({ outils: [...SOCLE.outils, ...outils, ...emprunts], agents: [...SOCLE.agents, ...agents] })
 
-const ECRITURE = /graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec/i
-
 // Un emprunt (outil d'un autre employé, utilisé sans demander_a) n'est admis qu'en lecture : un motif d'écriture, de publication, de dépense, un `*` seul en queue (il couvrirait de l'écriture) ou un libellé de connecteur est ignoré.
 export function empruntsValides(emprunts: readonly string[]): { valides: string[]; ignores: string[] } {
   const valides: string[] = []
   const ignores: string[] = []
   for (const e of emprunts) {
     const queue = e.split('__').slice(2).join('__')
-    const lecture = e.startsWith('mcp__') ? queue !== '' && !queue.startsWith('*') && !ECRITURE.test(queue) && !estPublication(e) && !estDepense(e) : /^[a-z0-9][a-z0-9:_*-]*$/.test(e)
+    const lecture = e.startsWith('mcp__') ? queue !== '' && !queue.startsWith('*') && !MCP_ECRITURE.test(queue) && !estPublication(e) && !estDepense(e) : /^[a-z0-9][a-z0-9:_*-]*$/.test(e)
     ;(lecture ? valides : ignores).push(e)
   }
   return { valides, ignores }

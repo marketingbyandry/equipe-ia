@@ -2,6 +2,7 @@ import { EMPLOYES } from './equipe'
 import { boite, outilOffert } from './filtrage'
 
 export const MAX_APPELS = 3
+export const REFUS_NON_IDENTIFIE = 'Sous-agent non identifié pendant un appel à demander_a : refusé par prudence (il ne reçoit pas la liberté du titulaire).'
 export const REFUS_LIMITE = `demander_a : ${MAX_APPELS} appels par message atteints, finalise toi-même.`
 
 // Refus (texte pour le modèle) d'un appel à demander_a, ou null s'il est permis ; la limite par message se contrôle ailleurs, en même temps qu'elle se consomme.
