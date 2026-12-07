@@ -82,3 +82,7 @@ test('emprunts : la casse et l étoile ne contournent pas la lecture', () => {
   expect(empruntsValides(['mcp__x__get_*', 'mcp__x__list_pages*', 'mcp__x__read_file_content']).ignores).toEqual([])
   expect(outilOffert('mcp__claude_ai_Gmail__send_message', boite([], [], ['mcp__claude_ai_Gmail__SEND_MESSAGE']))).toBe(false)
 })
+
+test('socle : general-purpose, Explore et Plan toujours offerts', () => {
+  for (const a of ['general-purpose', 'Explore', 'Plan']) expect(agentOffert(a, boite([], []))).toBe(true)
+})

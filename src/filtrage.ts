@@ -9,7 +9,7 @@ export interface Boite {
 
 export const SOCLE: Boite = {
   outils: ['superpowers:brainstorming', 'superpowers:writing-plans', 'superpowers:verification-before-completion', 'claude-mem:mem-search', 'cap', 'mcp__plugin_claude-mem_mcp-search__*', 'mcp__equipe-ia__*'],
-  agents: ['general-purpose'],
+  agents: ['general-purpose', 'Explore', 'Plan'],
 }
 
 // Libellés de la note qui ne sont ni un nom de skill ni un nom de serveur : motifs exacts (la note précise entre parenthèses les outils, que le parseur retire).
