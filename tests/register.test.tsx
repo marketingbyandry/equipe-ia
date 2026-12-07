@@ -333,3 +333,21 @@ test('prompt venu du SDK (claude -p) : @nom réveille aussi ; une notification d
   await $.prompt.submit({ text: '@plume go', origin: { kind: 'sdk' }, wait: false })
   expect(m.statuts.at(-1)).toBe('◆ Plume')
 })
+
+// Une autre session écrit la clé entre notre lecture et notre écriture : son entrée doit survivre.
+for (const cle of ['titulaires', 'autoSession'] as const) {
+  test(`${cle} : l’entrée d’une autre session qui passe entre lecture et écriture survit`, async ($, on) => {
+    const m = brancher(on)
+    await demarrer($)
+    let fait = false
+    m.avant = (cible) => {
+      if (cible === 'store:' + cle && !fait) {
+        fait = true
+        m.store.set(cle, { autre: cle === 'titulaires' ? { cle: 'chef', t: Date.now() } : { suspendu: false, compteur: 0, precedent: null, retourInterdit: null, t: Date.now() } })
+        m.versions.set('store:' + cle, 9)
+      }
+    }
+    await dire($, '@builder go')
+    expect(Object.keys(m.store.get(cle) as object).sort()).toEqual(['autre', 's1'])
+  })
+}

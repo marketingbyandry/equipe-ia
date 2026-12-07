@@ -135,15 +135,20 @@ const enSerie = <T>(tache: () => Promise<T>): Promise<T> => {
 }
 
 type EnAttentes = EnAttente[]
+type Titulaires = Record<string, { cle: string; t: number }>
 
-// Lecture-modification-écriture conditionnelle de la file du store (une autre session peut passer entre les deux) ; rend l'ancienne valeur.
-async function modifierFile($: Dollar, changer: (file: EnAttentes) => EnAttentes): Promise<EnAttentes> {
+// Lecture-modification-écriture conditionnelle d'une clé du store (une autre session peut passer entre les deux) ; rend l'ancienne valeur.
+async function modifierCle<T>($: Dollar, cle: string, defaut: T, changer: (v: T) => T): Promise<T> {
   for (let essai = 0; essai < 5; essai++) {
-    const lu = await $.store.get('file', { isVersioned: true })
-    const avant = (lu.value as EnAttentes | undefined) ?? []
-    if ((await $.store.set('file', changer(avant), { ifVersion: lu.version })).isSet) return avant
+    const lu = await $.store.get(cle, { isVersioned: true })
+    const avant = (lu.value as T | undefined) ?? defaut
+    if ((await $.store.set(cle, changer(avant), { ifVersion: lu.version })).isSet) return avant
   }
-  throw new Error('file du journal : conflits répétés')
+  throw new Error(`${cle} : conflits répétés`)
+}
+
+function modifierFile($: Dollar, changer: (file: EnAttentes) => EnAttentes): Promise<EnAttentes> {
+  return modifierCle($, 'file', [], changer)
 }
 
 // Écrit la ligne ; sinon la garde dans le store pour la prochaine session, et prévient une fois.
@@ -211,15 +216,20 @@ type AutoSession = { suspendu: boolean; compteur: number; precedent: string | nu
 // État Auto par session, dans le store comme `titulaires` : il survit à un /resume. Compteur à 3 au départ : la première bascule n'attend pas.
 export async function lireAutoSession($: Dollar): Promise<AutoSession> {
   const tout = ((await $.store.get('autoSession')) as Record<string, AutoSession> | undefined) ?? {}
-  return tout[await $.session.id()] ?? { suspendu: false, compteur: 3, precedent: null, retourInterdit: null, t: Date.now() }
+  return tout[await $.session.id()] ?? autoDefaut()
+}
+
+function autoDefaut(): AutoSession {
+  return { suspendu: false, compteur: 3, precedent: null, retourInterdit: null, t: Date.now() }
 }
 
 export async function ecrireAutoSession($: Dollar, patch: Partial<AutoSession>): Promise<void> {
   const sid = await $.session.id()
-  const tout = ((await $.store.get('autoSession')) as Record<string, AutoSession> | undefined) ?? {}
-  const valides = Object.fromEntries(Object.entries(tout).filter(([, v]) => Date.now() - v.t < JOURS_30))
-  valides[sid] = { ...(await lireAutoSession($)), ...patch, t: Date.now() }
-  await $.store.set('autoSession', valides)
+  await modifierCle<Record<string, AutoSession>>($, 'autoSession', {}, (tout) => {
+    const valides = Object.fromEntries(Object.entries(tout).filter(([, v]) => Date.now() - v.t < JOURS_30))
+    valides[sid] = { ...(tout[sid] ?? autoDefaut()), ...patch, t: Date.now() }
+    return valides
+  })
 }
 
 // Un choix manuel qui remplace un titulaire déjà présent suspend l'Auto ; le premier choix de la session en est le point de départ.
@@ -253,10 +263,10 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
   await update($, autorisationPublication, () => false)
   await update($, contextePending, () => cle !== null)
   const sid = await $.session.id()
-  const titulaires = ((await $.store.get('titulaires')) as Record<string, { cle: string; t: number }> | undefined) ?? {}
-  if (cle !== null) titulaires[sid] = { cle, t: Date.now() }
-  else delete titulaires[sid]
-  await $.store.set('titulaires', titulaires)
+  await modifierCle<Titulaires>($, 'titulaires', {}, (tous) => {
+    const { [sid]: _, ...autres } = tous
+    return cle === null ? autres : { ...autres, [sid]: { cle, t: Date.now() } }
+  })
   await figerSection($)
   await majStatut($)
   await rafraichir($)
@@ -265,10 +275,8 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
 // Restaure le titulaire d'une session reprise ; purge les entrées de plus de 30 jours.
 export async function restaurer($: Dollar): Promise<void> {
   const sid = await $.session.id()
-  const titulaires = ((await $.store.get('titulaires')) as Record<string, { cle: string; t: number }> | undefined) ?? {}
-  const valides = Object.fromEntries(Object.entries(titulaires).filter(([, v]) => Date.now() - v.t < JOURS_30))
-  if (Object.keys(valides).length !== Object.keys(titulaires).length) await $.store.set('titulaires', valides)
-  const t = valides[sid]
+  const tous = await modifierCle<Titulaires>($, 'titulaires', {}, (t) => Object.fromEntries(Object.entries(t).filter(([, v]) => Date.now() - v.t < JOURS_30)))
+  const t = tous[sid]
   if (t && employe(t.cle)) await update($, titulaire, () => t.cle)
   await figerSection($)
   await majStatut($)
