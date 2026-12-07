@@ -140,6 +140,10 @@ export function brancher(on: any): Moteur {
     }, 0)
     return { model: 'sonnet', agentId: id }
   })
+  on('tool.offer', () => ({ isOffered: true }))
+  on('agent.offer', () => ({ isOffered: true }))
+  on('prompt.attachment', (_: any, e: any) => ({ text: e.text }))
+  on('ui.invalidate', () => ({ value: undefined }))
   on('turn.complete', () => ({ text: '' }))
   on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
   return m

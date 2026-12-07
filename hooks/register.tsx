@@ -1,4 +1,4 @@
-import type { Combo } from '../types'
+import type { Boite, Combo } from '../types'
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { Liberte } from '../src/fiche'
@@ -9,7 +9,8 @@ import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/jou
 import { ajouterTrailer, decider, estAccordPublication, estDepense, estPublication, plusStricte } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
+import { PANNEAU, figerFiltre, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, rendreAppel } from './commande'
 import { enregistrerPanneau } from './panneau'
@@ -27,6 +28,7 @@ const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const,
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
+const filtre = atom({ plugin: 'equipe-ia', key: 'filtre' } as const, null as Boite | null, { shape: 'filtre-1' })
 const panneauOuvert = atom({ plugin: 'equipe-ia', key: 'panneauOuvert' } as const, false)
 
 function log($: Dollar, nom: string, err: unknown): void {
@@ -229,10 +231,30 @@ export const register: Register = (on, options) => {
   on('session.compact', async ($, e, next) => {
     try {
       await figerSection($)
+      await figerFiltre($, true)
     } catch (err) {
       log($, 'session.compact', err)
     }
     return next(e)
+  })
+
+  // Filtrage : la session principale seulement (un sous-agent a ses outils par son type), jamais d'outil natif.
+  on('tool.offer', async ($, e, next) => {
+    if (e.agentId !== undefined || !e.tool.startsWith('mcp__')) return next(e)
+    const b = await read($, filtre)
+    return b === null || outilOffert(e.tool, b) ? next(e) : { isOffered: false }
+  })
+
+  // Les types equipe-ia:* ne servent qu'à demander_a : ils ne sont jamais listés pour le modèle.
+  on('agent.offer', async ($, e, next) => {
+    if (e.agent.startsWith('equipe-ia:')) return { isOffered: false }
+    const b = await read($, filtre)
+    return b === null || e.agentId !== undefined || agentOffert(e.agent, b) ? next(e) : { isOffered: false }
+  })
+
+  on('prompt.attachment', { type: 'skill_listing' }, async ($, e, next) => {
+    const b = e.agentId === undefined ? await read($, filtre) : null
+    return b === null ? next(e) : { text: filtrerListeSkills(e.text, b) }
   })
 
   on('turn.complete', async ($, e, next) => {

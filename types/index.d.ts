@@ -1,4 +1,5 @@
 export type Combo = { id: string; index: number }
+export type Boite = { outils: string[]; agents: string[] }
 export type DepuisReveil = { premierMessage: string | null; fait: string | null; prs: string[] }
 
 declare module 'claude-code' {
@@ -21,6 +22,8 @@ declare module 'claude-code' {
       // Section de réveil et liberté en vigueur, figées au réveil, à la restauration et au compactage.
       section: string | null
       liberte: string | null
+      // Filtrage de la session principale : socle ∪ boîte du titulaire, figée jusqu'à la compaction (null : pas de filtre).
+      filtre: Shaped<Boite | null>
       panneauOuvert: boolean
       // Onglet du panneau : 'employes' ou 'combinaisons'.
       onglet: string

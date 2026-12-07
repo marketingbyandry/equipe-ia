@@ -1,0 +1,107 @@
+import { expect, test } from 'claude-code/testing'
+import { EMPLOYES } from '../src/equipe'
+import { brancher, demarrer, dire, fiche, note } from './moteur'
+
+const PANE = {
+  plugin: 'equipe-ia',
+  component: 'Pane',
+  requestId: 'equipe',
+  surface: 'desktop',
+  props: { title: 'Équipe', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+} as const
+
+const LISTE = '- cap: Cap.\n- firecrawl: Scrape.\n- vercel:deploy: Déploie.\n- impeccable: Design.'
+const PROVIDER = { plugin: 'x', tier: 'core' } as const
+const offre = async ($: any, tool: string, agentId?: string) => (await $.tool.offer({ tool, provider: PROVIDER, for: 'list', ...(agentId ? { agentId } : {}) })).isOffered
+const agentOffert = async ($: any, agent: string) => (await $.agent.offer({ agent, description: '', source: 'built-in', provider: PROVIDER })).isOffered
+const skills = async ($: any) => (await $.prompt.attachment({ type: 'skill_listing', text: LISTE, origin: { kind: 'engine' } })).text
+
+const avecOutils = (m: any, cle: string, outils: string, agents = '[]') => {
+  const e = EMPLOYES.find((x) => x.cle === cle)!
+  m.disque[note(e.nom)] = fiche(e).replace(`outils: [outil-${cle}]`, `outils: [${outils}]\nagents: ${agents}`)
+}
+
+async function demarrerFiltre($: any, on: any, filtrage = true) {
+  const m = brancher(on)
+  if (filtrage) m.store.set('filtrage', true)
+  avecOutils(m, 'builder', '"vercel:*", "mcp__plugin_vercel_vercel__*"', '[dev-builder]')
+  avecOutils(m, 'veilleur', 'firecrawl, "mcp__scrapling__*"', '[web-fetch]')
+  on('session.compact', () => ({ skip: 'test' }))
+  await demarrer($)
+  return m
+}
+
+test('défaut non : rien n est filtré après le réveil', async ($, on) => {
+  await demarrerFiltre($, on, false)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  expect(await skills($)).toBe(LISTE)
+})
+
+test('oui : avant tout réveil, tout est offert ; après, socle ∪ boîte du titulaire', async ($, on) => {
+  await demarrerFiltre($, on)
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__plugin_vercel_vercel__deploy')).toBe(true)
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
+  expect(await offre($, 'mcp__equipe-ia__demander_a')).toBe(true)
+  expect(await offre($, 'mcp__plugin_claude-mem_mcp-search__search')).toBe(true)
+  for (const n of ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'ToolSearch', 'WebSearch', 'Skill', 'Agent']) expect(await offre($, n)).toBe(true)
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.')
+  expect(await agentOffert($, 'dev-builder')).toBe(true)
+  expect(await agentOffert($, 'web-fetch')).toBe(false)
+  expect(await agentOffert($, 'general-purpose')).toBe(true)
+})
+
+test('le filtre ne s applique pas aux sous-agents (leurs outils viennent de leur type)', async ($, on) => {
+  await demarrerFiltre($, on)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__scrapling__fetch', 'ag1')).toBe(true)
+})
+
+test('les types equipe-ia:* sont cachés du modèle, filtre ou pas', async ($, on) => {
+  await demarrerFiltre($, on, false)
+  expect(await agentOffert($, 'equipe-ia:builder')).toBe(false)
+  expect(await agentOffert($, 'quality-reviewer')).toBe(true)
+})
+
+test('liste figée : un autre titulaire ne la change pas ; la compaction la recalcule', async ($, on) => {
+  await demarrerFiltre($, on)
+  await dire($, '@builder go')
+  await dire($, '@veilleur veille')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.')
+  await $.session.compact({ trigger: 'manual', messages: [] })
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  expect(await offre($, 'mcp__plugin_vercel_vercel__deploy')).toBe(false)
+  expect(await skills($)).toBe('- cap: Cap.\n- firecrawl: Scrape.')
+})
+
+test('bascule de l interrupteur : la liste en cours ne bouge pas, la compaction applique le réglage', async ($, on) => {
+  const m = await demarrerFiltre($, on)
+  await dire($, '@builder go')
+  const ui = await $.ui.mount(PANE)
+  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : oui')
+  await ui.press({ key: 'filtrage' })
+  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non')
+  expect(m.store.get('filtrage')).toBe(false)
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
+  await $.session.compact({ trigger: 'manual', messages: [] })
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  await ui.unmount()
+})
+
+test('session reprise : le titulaire restauré fige la liste dès le démarrage', async ($, on) => {
+  const m = await demarrerFiltre($, on)
+  await dire($, '@builder go')
+  await demarrer($)
+  expect(m.store.get('titulaires')).toBeDefined()
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
+})
+
+test('interrupteur : défaut non, affiché dans le panneau', async ($, on) => {
+  await demarrerFiltre($, on, false)
+  const ui = await $.ui.mount(PANE)
+  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non')
+  await ui.unmount()
+})
