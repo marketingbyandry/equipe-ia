@@ -78,9 +78,27 @@ Comment il travaille, ce qu'il ne fait jamais : à compléter.
 `
 }
 
+// Compléments validés par Antoine (7/12/2026), absents de la note v2 ; un motif qui ne correspond à rien (plugin non installé) est sans effet.
+export const COMPLEMENTS: Record<string, string[]> = {
+  cm: ['ig-*', 'x-*'],
+  veilleur: ['firecrawl-*'],
+  'service-client': ['customer-support:*'],
+  analyste: ['posthog:*'],
+  marketeur: ['page-cro', 'analytics', 'pricing'],
+}
+
+export function avecComplements(par: Attribution): Attribution {
+  const r: Attribution = { ...par }
+  for (const [cle, ajout] of Object.entries(COMPLEMENTS)) {
+    const a = r[cle] ?? { outils: [], agents: [] }
+    r[cle] = { ...a, outils: [...a.outils, ...ajout.filter((x) => !a.outils.includes(x))] }
+  }
+  return r
+}
+
 // Crée les notes manquantes ; n'écrase jamais une note existante (quelle que soit sa forme NFC/NFD).
 export async function creerFiches(fs: Fs, vault: string, attribution: string): Promise<{ crees: string[]; ignores: string[] }> {
-  const par = extraireAttribution(attribution)
+  const par = avecComplements(extraireAttribution(attribution))
   const crees: string[] = []
   const ignores: string[] = []
   for (const e of EMPLOYES) {
@@ -101,7 +119,7 @@ export function remplacerOutilsAgents(md: string, a: { outils: string[]; agents:
 
 // Met à jour `outils` et `agents` des notes existantes, écriture conditionnelle (le journal s'écrit en parallèle).
 export async function majOutilsAgents(fs: Fs, vault: string, attribution: string): Promise<{ maj: string[]; inchanges: string[]; echecs: string[] }> {
-  const par = extraireAttribution(attribution)
+  const par = avecComplements(extraireAttribution(attribution))
   const r = { maj: [] as string[], inchanges: [] as string[], echecs: [] as string[] }
   for (const e of EMPLOYES) {
     const note = await trouver(fs, vault, e.nom)

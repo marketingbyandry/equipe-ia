@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { EMPLOYES } from '../src/equipe'
-import { creerFiches, extraireAttribution, majOutilsAgents, remplacerOutilsAgents } from '../src/creer-fiches'
+import { creerFiches, extraireAttribution, avecComplements, majOutilsAgents, remplacerOutilsAgents } from '../src/creer-fiches'
 import { parseFiche } from '../src/fiche'
 import { cheminFiche } from '../src/vault'
 import type { Fs } from '../src/vault'
@@ -122,4 +122,13 @@ test('majOutilsAgents : met à jour les notes existantes, laisse les absentes, s
   expect(r).toEqual({ maj: ['Plume'], inchanges: [], echecs: ['Veilleur'] })
   expect(d[cheminFiche(V, 'Plume')]).toContain('outils: [docx]\nagents: [content-builder]\ninterventions: 4')
   expect(Object.keys(d)).toHaveLength(2)
+})
+
+test('compléments d Antoine : ajoutés une fois, aux employés absents de la note aussi', () => {
+  const a = avecComplements({ cm: { outils: ['buffer', 'ig-*'], agents: [] } })
+  expect(a.cm?.outils).toEqual(['buffer', 'ig-*', 'x-*'])
+  expect(a.veilleur?.outils).toEqual(['firecrawl-*'])
+  expect(a['service-client']?.outils).toContain('customer-support:*')
+  expect(a.analyste?.outils).toContain('posthog:*')
+  expect(a.marketeur?.outils).toEqual(['page-cro', 'analytics', 'pricing'])
 })
