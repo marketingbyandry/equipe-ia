@@ -1,11 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 import { COMBINAISONS, EMPLOYES, employePourAgent, lireArobase, normaliser, resoudreNom } from '../src/equipe'
 
-test('la table compte les 10 employes de la spec', () => {
-  expect(EMPLOYES.map((e) => e.cle)).toEqual(['chef', 'conseiller', 'marketeur', 'relecteur', 'builder', 'createur', 'plume', 'cm', 'veilleur', 'maintenance'])
+test('la table compte les 13 employes de la note v2', () => {
+  expect(EMPLOYES.map((e) => e.cle)).toEqual(['chef', 'conseiller', 'marketeur', 'relecteur', 'builder', 'createur', 'plume', 'cm', 'veilleur', 'maintenance', 'enqueteur', 'analyste', 'service-client'])
   expect(EMPLOYES.filter((e) => e.liberte !== 'autonome').map((e) => [e.cle, e.liberte])).toEqual([
     ['cm', 'demande-d-abord'],
     ['veilleur', 'lecture-seule'],
+    ['enqueteur', 'demande-d-abord'],
+    ['analyste', 'lecture-seule'],
+    ['service-client', 'demande-d-abord'],
   ])
 })
 
@@ -48,10 +51,23 @@ test('employePourAgent : table agents -> employes', () => {
   expect(employePourAgent('Business Strategist')).toBe('conseiller')
   expect(employePourAgent('Chief of Staff')).toBe('chef')
   expect(employePourAgent('SEO Specialist')).toBe('marketeur')
-  expect(employePourAgent('Explore')).toBe('veilleur')
+  expect(employePourAgent('Explore')).toBe('builder')
+  expect(employePourAgent('web-fetch')).toBe('veilleur')
+  expect(employePourAgent('UX Researcher')).toBe('enqueteur')
+  expect(employePourAgent('Research Synthesist')).toBe('enqueteur')
+  expect(employePourAgent('impeccable-finish-reviewer')).toBe('createur')
+  expect(employePourAgent('impeccable-motion-reviewer')).toBe('relecteur')
+  expect(employePourAgent('claude-code-guide')).toBe('maintenance')
   expect(employePourAgent('statusline-setup')).toBe('maintenance')
   expect(employePourAgent('fork')).toBeNull()
   expect(employePourAgent('')).toBeNull()
+})
+
+test('nouveaux employes : cles, alias, @nom', () => {
+  expect(resoudreNom('Service client')).toBe('service-client')
+  expect(resoudreNom('enquêteur')).toBe('enqueteur')
+  expect(lireArobase('@Service client une réponse')).toEqual({ cle: 'service-client', reste: 'une réponse' })
+  expect(lireArobase('@analyste kpi')).toEqual({ cle: 'analyste', reste: 'kpi' })
 })
 
 test('combinaisons : 10, les 3 premieres recommandees, maillons connus', () => {

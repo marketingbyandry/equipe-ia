@@ -27,9 +27,10 @@ export function extraireAttribution(md: string): Attribution {
   const resultat: Attribution = {}
   let courant: { outils: string[]; agents: string[] } | null = null
   for (const l of md.split('\n')) {
-    const titre = /^###\s+(.+?)(?:\s+—\s.*)?$/.exec(l)
+    // v1 : `### Nom — mission` ; v2 : `### 3. Nom (nouveau)`.
+    const titre = /^###\s+(?:\d+\.\s+)?(.+?)(?:\s+—\s.*)?$/.exec(l)
     if (titre) {
-      const emp = EMPLOYES.find((e) => normaliser(e.nom) === normaliser(titre[1]!))
+      const emp = EMPLOYES.find((e) => normaliser(e.nom) === normaliser(titre[1]!.replace(/\s*\([^)]*\)$/, '')))
       courant = emp ? (resultat[emp.cle] = { outils: [], agents: [] }) : null
       continue
     }
@@ -43,7 +44,7 @@ export function extraireAttribution(md: string): Attribution {
   return resultat
 }
 
-const liste = (items: string[]) => `[${items.map((i) => (/[:*,#[\]{}]/.test(i) ? `"${i}"` : i)).join(', ')}]`
+export const liste = (items: string[]) => `[${items.map((i) => (/[:*,#[\]{}]/.test(i) ? `"${i}"` : i)).join(', ')}]`
 
 function gabarit(e: Employe, a: Attribution[string] | undefined): string {
   const restriction = e.liberte === 'autonome' ? '' : `\n\nLiberté : ${e.liberte} (appliquée par le mod).`
@@ -87,4 +88,30 @@ export async function creerFiches(fs: Fs, vault: string, attribution: string): P
     else if (await fs.write(cheminFiche(vault, e.nom), gabarit(e, par[e.cle]))) crees.push(e.nom)
   }
   return { crees, ignores }
+}
+
+// Remplace seulement les lignes `outils:` et `agents:` du frontmatter ; null si l'une manque (rien n'est inventé).
+export function remplacerOutilsAgents(md: string, a: { outils: string[]; agents: string[] }): string | null {
+  const fin = md.indexOf('\n---', 4)
+  if (!md.startsWith('---\n') || fin === -1) return null
+  const [entete, suite] = [md.slice(0, fin), md.slice(fin)]
+  if (!/^outils:.*$/m.test(entete) || !/^agents:.*$/m.test(entete)) return null
+  return entete.replace(/^outils:.*$/m, () => `outils: ${liste(a.outils)}`).replace(/^agents:.*$/m, () => `agents: ${liste(a.agents)}`) + suite
+}
+
+// Met à jour `outils` et `agents` des notes existantes, écriture conditionnelle (le journal s'écrit en parallèle).
+export async function majOutilsAgents(fs: Fs, vault: string, attribution: string): Promise<{ maj: string[]; inchanges: string[]; echecs: string[] }> {
+  const par = extraireAttribution(attribution)
+  const r = { maj: [] as string[], inchanges: [] as string[], echecs: [] as string[] }
+  for (const e of EMPLOYES) {
+    const note = await trouver(fs, vault, e.nom)
+    const a = par[e.cle]
+    if (note === null || !a) continue
+    const neuf = remplacerOutilsAgents(note.md, a)
+    if (neuf === null) r.echecs.push(e.nom)
+    else if (neuf === note.md) r.inchanges.push(e.nom)
+    else if (await fs.writeIf(note.chemin, neuf, await fs.version(note.chemin))) r.maj.push(e.nom)
+    else r.echecs.push(e.nom)
+  }
+  return r
 }

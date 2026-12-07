@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { EMPLOYES } from '../src/equipe'
-import { creerFiches, extraireAttribution } from '../src/creer-fiches'
+import { creerFiches, extraireAttribution, majOutilsAgents, remplacerOutilsAgents } from '../src/creer-fiches'
 import { parseFiche } from '../src/fiche'
 import { cheminFiche } from '../src/vault'
 import type { Fs } from '../src/vault'
@@ -49,10 +49,17 @@ test('extraireAttribution : outils = skills + connecteurs/MCP, agents à part, p
   expect(a.plume).toBeUndefined()
 })
 
+test('extraireAttribution : titres de la note v2 (numéro, « (nouveau) »), un `##` sans employé ignoré', () => {
+  const a = extraireAttribution(`## Socle commun\n- Skills : \`cap\`\n\n### 1. Chef d'orchestre\n- Skills : \`loop\`, \`paul:*\`\n- MCP : \`mcp__gsc__*\`\n- Agents : Chief of Staff\n\n### 3. Enquêteur (nouveau)\n- Skills : \`product-management:synthesize-research\` (pris au Conseiller)\n- Agents : UX Researcher\n\n### 11. Service client (nouveau)\n- MCP : Gmail (\`reply\`, \`create_draft\`)\n`)
+  expect(a.chef).toEqual({ outils: ['loop', 'paul:*', 'mcp__gsc__*'], agents: ['Chief of Staff'] })
+  expect(a.enqueteur).toEqual({ outils: ['product-management:synthesize-research'], agents: ['UX Researcher'] })
+  expect(a['service-client']?.outils).toEqual(['Gmail'])
+})
+
 test('note absente : créée, lisible, outils non vides pour Créateur', async () => {
   const d: Record<string, string> = {}
   const r = await creerFiches(fsMemoire(d), V, ATTRIBUTION)
-  expect(r.crees).toHaveLength(10)
+  expect(r.crees).toHaveLength(13)
   expect(r.ignores).toEqual([])
   const f = parseFiche(d[cheminFiche(V, 'Créateur')]!, {})
   expect(f.lisible).toBe(true)
@@ -87,7 +94,7 @@ test('note existante : ignorée, contenu inchangé', async () => {
   const d: Record<string, string> = { [chemin]: 'ma note à moi\n' }
   const r = await creerFiches(fsMemoire(d), V, ATTRIBUTION)
   expect(r.ignores).toEqual(['Plume'])
-  expect(r.crees).toHaveLength(9)
+  expect(r.crees).toHaveLength(12)
   expect(d[chemin]).toBe('ma note à moi\n')
 })
 
@@ -97,4 +104,22 @@ test('note existante au nom NFD : ignorée aussi', async () => {
   const r = await creerFiches(fsMemoire(d), V, ATTRIBUTION)
   expect(r.ignores).toEqual(['Créateur'])
   expect(Object.keys(d).filter((k) => k.normalize('NFC') === cheminFiche(V, 'Créateur'))).toEqual([nfd])
+})
+
+const FICHE = '---\ntype: employe\nnom: Plume\ncle: plume\noutils: [vieux]\nagents: [ancien]\ninterventions: 4\nderniere: "2026-12-07"\n---\n\n# Plume\n\n## Journal\n<!-- equipe:journal -->\n- ligne agents: intacte\noutils: dans le corps\n'
+
+test('remplacerOutilsAgents : seulement les deux lignes du frontmatter, le reste octet pour octet', () => {
+  const neuf = remplacerOutilsAgents(FICHE, { outils: ['a:*', 'b'], agents: ['X'] })!
+  expect(neuf).toBe(FICHE.replace('outils: [vieux]', 'outils: ["a:*", b]').replace('agents: [ancien]', 'agents: [X]'))
+  expect(remplacerOutilsAgents('pas de frontmatter', { outils: [], agents: [] })).toBeNull()
+  expect(remplacerOutilsAgents('---\nnom: X\n---\n', { outils: [], agents: [] })).toBeNull()
+})
+
+test('majOutilsAgents : met à jour les notes existantes, laisse les absentes, signale un conflit', async () => {
+  const d: Record<string, string> = { [cheminFiche(V, 'Plume')]: FICHE, [cheminFiche(V, 'Veilleur')]: FICHE.replace('Plume', 'Veilleur') }
+  const fs = { ...fsMemoire(d), version: async () => 1, writeIf: async (p: string, s: string) => (p.includes('Veilleur') ? false : ((d[p] = s), true)) }
+  const r = await majOutilsAgents(fs, V, `### Plume\n- Skills : \`docx\`\n- Agents : content-builder\n\n### Veilleur\n- Skills : \`firecrawl\`\n`)
+  expect(r).toEqual({ maj: ['Plume'], inchanges: [], echecs: ['Veilleur'] })
+  expect(d[cheminFiche(V, 'Plume')]).toContain('outils: [docx]\nagents: [content-builder]\ninterventions: 4')
+  expect(Object.keys(d)).toHaveLength(2)
 })
