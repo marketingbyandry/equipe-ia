@@ -29,6 +29,8 @@ test('l’outil demander_a est déclaré au démarrage avec son schéma', async 
   const o = m.outilsDeclares.find((x) => x.name === 'demander_a')
   expect(o.inputSchema.required).toEqual(['employe', 'demande'])
   expect(Object.keys(o.inputSchema.properties)).toEqual(['employe', 'demande', 'contexte'])
+  // Différé : l'outil ne charge son schéma qu'à la demande, il n'alourdit pas chaque requête.
+  expect(o.isDeferred).toBe(true)
 })
 
 test('appel normal : rendu renvoyé, titulaire inchangé, toast, journal et interventions', async ($, on) => {

@@ -21,7 +21,7 @@ const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as str
 export const SPEC_OUTIL = {
   name: 'demander_a',
   description: "Demande un rendu à un autre employé de l'équipe (ex. le Créateur pour une palette ou un logo) : il travaille dans un sous-agent avec sa fiche et ses règles, et son rendu te revient en texte (résultat de l'outil, ou message du fil s'il tarde). Tu restes l'employé en place : finalise ensuite toi-même. Si le rendu n'est pas prêt en quelques secondes, l'outil le dit et le rendu arrive ensuite dans ce fil : attends-le sans le redemander. Pas dans un sous-agent, 3 appels par message au plus.",
-  isDeferred: false,
+  isDeferred: true,
   inputSchema: {
     type: 'object',
     properties: {
