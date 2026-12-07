@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { plusStricte, ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
+import { plusStricte, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estEnvoi, estPublication } from '../src/liberte'
 
 const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou réponds en commençant par « ok publie »'
 const cm = { liberte: 'demande-d-abord', cle: 'cm' } as const
@@ -163,4 +163,51 @@ test('lecture seule : Bash, contournements refusés', () => {
 
 test('lecture seule : ni accord de publication ni tour en sous-agent ne la lèvent', () => {
   expect(lect('Write', { autorisationPublication: true, enSousAgent: true }).refuser).toContain('Lecture seule')
+})
+
+const sc = { liberte: 'demande-d-abord', cle: 'service-client' } as const
+const REFUS_ENVOI = 'Envoi à valider : clique « Autoriser un envoi » dans /equipe ou réponds en commençant par « ok envoie »'
+
+test('envoi : mail, e-mailing HubSpot, sondage et campagne refusés sans accord ; brouillon et lecture permis', () => {
+  for (const outil of ['mcp__claude_ai_Gmail__send_message', 'mcp__claude_ai_Gmail__reply', 'mcp__claude_ai_Gmail__forward', 'mcp__claude_ai_HubSpot__manage_marketing_email', 'mcp__plugin_marketing_klaviyo__send_campaign', 'mcp__plugin_product-management_intercom__send_survey'])
+    expect(decider({ ...sc, outil, autorisationPublication: false })).toEqual({ refuser: REFUS_ENVOI })
+  for (const outil of ['mcp__claude_ai_Gmail__create_draft', 'mcp__claude_ai_Gmail__search_threads', 'mcp__plugin_marketing_klaviyo__get_campaign', 'mcp__plugin_marketing_klaviyo__list_campaigns'])
+    expect(decider({ ...sc, outil, autorisationPublication: false })).toEqual({})
+  expect(estEnvoi('mcp__buffer__create_post')).toBe(false)
+})
+
+test('envoi : accordé avec l accord ; l Enquêteur est soumis comme le Service client ; autonome libre', () => {
+  expect(decider({ ...sc, outil: 'mcp__claude_ai_Gmail__reply', autorisationPublication: true })).toEqual({})
+  expect(decider({ liberte: 'demande-d-abord', cle: 'enqueteur', outil: 'mcp__x__send_survey', autorisationPublication: false }).refuser).toBe(REFUS_ENVOI)
+  expect(decider({ liberte: 'autonome', cle: 'chef', outil: 'mcp__claude_ai_Gmail__reply', autorisationPublication: false })).toEqual({})
+})
+
+test('envoi dans un sous-agent : le refus dit d écrire « ok envoie » dans le chat', () => {
+  expect(decider({ ...sc, outil: 'mcp__claude_ai_Gmail__reply', autorisationPublication: false, enSousAgent: true }).refuser).toContain('« ok envoie »')
+})
+
+test('estAccordEnvoi : « ok envoie » en tête seulement, « ok publie » n en est pas un', () => {
+  expect(estAccordEnvoi('ok envoie')).toBe(true)
+  expect(estAccordEnvoi('Ok, envoie !')).toBe(true)
+  expect(estAccordEnvoi('non, ok envoie')).toBe(false)
+  expect(estAccordEnvoi('ok publie')).toBe(false)
+  expect(estAccordPublication('ok envoie')).toBe(false)
+})
+
+test('lecture seule : le refus ne nomme aucun employé (vaut aussi pour l Analyste)', () => {
+  const d = decider({ liberte: 'lecture-seule', cle: 'analyste', outil: 'Write', autorisationPublication: false })
+  expect(d.refuser).toContain('Lecture seule')
+  expect(d.refuser).not.toContain('Veilleur')
+})
+
+test('envoi : reply et respond (Intercom, Zoho), schedule_campaign ; manage_campaign_objects reste une écriture CRM', () => {
+  for (const o of ['mcp__plugin_product-management_intercom__reply_to_conversation', 'mcp__plugin_small-business_zoho-desk__respond_ticket', 'mcp__plugin_marketing_klaviyo__schedule_campaign', 'mcp__plugin_marketing_klaviyo__send_campaign']) expect(estEnvoi(o)).toBe(true)
+  for (const o of ['mcp__claude_ai_HubSpot__manage_campaign_objects', 'mcp__plugin_marketing_klaviyo__get_campaign', 'mcp__plugin_marketing_klaviyo__create_campaign']) expect(estEnvoi(o)).toBe(false)
+})
+
+test('accord nié : « ok publie pas » et « ok envoie pas » ne valent pas accord', () => {
+  for (const m of ['ok publie pas', 'Ok, publie pas !', 'ok publie plus', 'ok publie jamais']) expect(estAccordPublication(m)).toBe(false)
+  for (const m of ['ok envoie pas', 'ok envoie jamais']) expect(estAccordEnvoi(m)).toBe(false)
+  expect(estAccordPublication('ok publie le post')).toBe(true)
+  expect(estAccordEnvoi('ok envoie la réponse')).toBe(true)
 })

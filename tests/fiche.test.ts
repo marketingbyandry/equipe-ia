@@ -131,3 +131,8 @@ test('majCompteurs : une date plus ancienne ne fait pas reculer derniere', () =>
   expect(r).toContain('derniere: "2026-11-30"\n')
   expect(r).toContain('interventions: 4\n')
 })
+
+test('emprunts : liste de la fiche, vide par défaut', () => {
+  expect(parseFiche('---\nnom: Plume\nemprunts: ["mcp__x__get_*", y]\n---\n', {}).emprunts).toEqual(['mcp__x__get_*', 'y'])
+  expect(parseFiche('---\nnom: Plume\n---\n', {}).emprunts).toEqual([])
+})

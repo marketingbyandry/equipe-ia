@@ -1,4 +1,5 @@
 import { EMPLOYES } from './equipe'
+import { boite, outilOffert } from './filtrage'
 
 export const MAX_APPELS = 3
 export const REFUS_NON_IDENTIFIE = 'Sous-agent non identifié pendant un appel à demander_a : refusé par prudence (il ne reçoit pas la liberté du titulaire).'
@@ -17,5 +18,18 @@ export function verifierAppel(o: { appelant: string | null; employe: unknown; de
 export const ligneRendu = (o: { date: string; projet: string; demandeur: string; demande: string; livrables: string[] }): string =>
   `- ${o.date} · ${o.projet} · rendu pour ${o.demandeur} : ${o.demande}${o.livrables.length > 0 ? ' · ' + o.livrables.join(', ') : ''}`
 
-export const promptAppele = (o: { section: string; demandeur: string; demande: string; contexte: string }): string =>
-  `${o.section}\n\n---\n${o.demandeur} te demande un rendu${o.contexte !== '' ? ` (contexte : ${o.contexte})` : ''} :\n${o.demande}\n\nProduis ce rendu puis réponds avec son texte final (liens et chemins des livrables inclus). N'appelle pas demander_a.`
+// Outils natifs de l'appelé ; ni Agent (un seul niveau) ni demander_a.
+export const NATIFS_APPELE = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'ToolSearch', 'WebSearch', 'WebFetch', 'Skill']
+
+// Natifs + outils MCP de sa boîte (socle compris) parmi `noms`, ceux que le moteur liste maintenant.
+export const outilsAppele = (outilsFiche: readonly string[], noms: readonly string[]): string[] => [
+  ...NATIFS_APPELE,
+  ...noms.filter((n) => n.startsWith('mcp__') && !n.startsWith('mcp__equipe-ia__') && outilOffert(n, boite(outilsFiche, []))),
+]
+
+// Invite système du type d'agent : la section de réveil, puis les consignes (CLAUDE.md n'est pas chargé : la langue et le ton sont rappelés ici).
+export const promptSysteme = (section: string): string =>
+  `${section}\n\n---\nTu es appelé par un collègue pour un rendu : produis-le, puis réponds avec son texte final (liens et chemins des livrables inclus). N'appelle pas demander_a. Réponds en français, tutoie Antoine, sans emoji.`
+
+export const promptAppele = (o: { demandeur: string; demande: string; contexte: string }): string =>
+  `${o.demandeur} te demande un rendu${o.contexte !== '' ? ` (contexte : ${o.contexte})` : ''} :\n${o.demande}`

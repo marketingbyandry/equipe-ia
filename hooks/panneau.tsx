@@ -4,8 +4,9 @@ import type { Combo } from '../types'
 import { anciennete, compterRestes } from '../src/affichage'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { chaine, nomDe } from '../src/reveil'
+import { empruntsValides } from '../src/filtrage'
 import { lireFiche } from '../src/vault'
-import { PANNEAU, aujourdhui, autoActif, basculerAuto, demarrerCombo, employe, fsDe, majAccords, passer, proc, rafraichir, reveiller, suspendreSiRemplace } from './actions'
+import { PANNEAU, aujourdhui, autoActif, basculerAuto, basculerFiltrage, filtrageActif, demarrerCombo, employe, fsDe, majAccords, passer, proc, rafraichir, reveiller, suspendreSiRemplace } from './actions'
 import type { Dollar } from './actions'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -63,6 +64,8 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     const aujourd = aujourdhui()
     const ongletCourant = await read($, onglet)
     const auto = await autoActif($)
+    const filtrage = await filtrageActif($)
+    const empruntsIgnores = empruntsValides(fiches[EMPLOYES.findIndex((x) => x.cle === cle)]?.emprunts ?? []).ignores
 
     const ligne = (i: number) => {
       const emp = EMPLOYES[i]!
@@ -91,13 +94,18 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     return (
       <Box flexDirection="column">
         <Text bold>{cle !== null ? `titulaire : ${actif?.nom ?? cle}` : c !== null ? 'À toi' : 'aucun titulaire'}</Text>
+        {empruntsIgnores.length > 0 && <Text key="emprunts-ignores">{`⚠ Emprunts ignorés (écriture, envoi ou dépense) : ${empruntsIgnores.join(', ')}`}</Text>}
         {travaux.map((t, i) => (
           <Text key={`en-cours-${i}`} dimColor>{`en cours : ${t}`}</Text>
         ))}
         {actif?.liberte === 'demande-d-abord' && (
-          <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => majAccords($, true))} />
+          <Box>
+            <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => majAccords($, true))} />
+            <Button key="autoriser-envoi" label="Autoriser un envoi" onPress={() => agir($, 'autoriser-envoi', () => majAccords($, true, true))} />
+          </Box>
         )}
         <Button key="auto" label={`Auto : ${auto ? 'oui' : 'non'}`} variant={auto ? 'primary' : undefined} onPress={() => agir($, 'auto', () => basculerAuto($))} />
+        <Button key="filtrage" label={`Filtrage : ${filtrage ? 'oui' : 'non'} (au prochain envoi ou à la compaction)`} variant={filtrage ? 'primary' : undefined} onPress={() => agir($, 'filtrage', () => basculerFiltrage($))} />
         <Box>
           <Button key="onglet-employes" label="Employés" variant={ongletCourant === 'employes' ? 'primary' : undefined} onPress={() => agir($, 'onglet', () => update($, onglet, () => 'employes').then(() => undefined))} />
           <Button key="onglet-combinaisons" label="Combinaisons" variant={ongletCourant === 'combinaisons' ? 'primary' : undefined} onPress={() => agir($, 'onglet', () => update($, onglet, () => 'combinaisons').then(() => undefined))} />

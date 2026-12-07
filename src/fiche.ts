@@ -12,6 +12,8 @@ export interface Fiche {
   motsCles: string[]
   outils: string[]
   agents: string[]
+  // Outils d'autres employés utilisables sans demander_a (lecture seulement : voir empruntsValides).
+  emprunts: string[]
   interventions: number
   derniere: string
   fiche: string
@@ -125,6 +127,7 @@ export function parseFiche(md: string, defaut: Partial<Fiche>): Fiche {
     motsCles: liste(champs.get('mots_cles')) ?? defaut.motsCles ?? [],
     outils: liste(champs.get('outils')) ?? defaut.outils ?? [],
     agents: liste(champs.get('agents')) ?? defaut.agents ?? [],
+    emprunts: liste(champs.get('emprunts')) ?? defaut.emprunts ?? [],
     interventions: Number.isNaN(n) ? (defaut.interventions ?? 0) : n,
     derniere: texte(champs.get('derniere')) ?? defaut.derniere ?? '',
     fiche: section(lignes, 'Fiche'),

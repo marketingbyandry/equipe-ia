@@ -21,7 +21,7 @@ const AGENTS_LECTURE = ['Explore', 'Plan']
 // Testé sur le nom de l'outil seul (après le dernier `__`) : le nom du serveur ne blanchit rien.
 const MCP_LECTURE = /(^|[_-])(get|list|read|view)[_-]|search|fetch|query/
 // graphql et sql peuvent porter une mutation ou une écriture : jamais en lecture seule.
-const MCP_ECRITURE = /graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec/
+export const MCP_ECRITURE = /graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec/
 const BASH_LECTURE = ['ls', 'cat', 'head', 'tail', 'grep', 'wc', 'pwd', 'echo', 'which', 'stat', 'du', 'df', 'diff', 'find', 'basename', 'dirname', 'realpath']
 const GIT_LECTURE = ['log', 'status', 'diff', 'show', 'rev-parse', 'ls-files', 'blame', 'describe', 'shortlog', 'grep', 'ls-tree', 'cat-file', 'rev-list']
 
@@ -62,6 +62,17 @@ const DEPENSE_SERVEURS = ['mcp__claude_ai_ElevenLabs__', 'mcp__claude_ai_Arcads_
 const LECTURE = /get_|list_|search|view_|probe|show_|read_/
 export const estDepense = (outil: string): boolean => DEPENSE_SERVEURS.some((p) => outil.startsWith(p) && !LECTURE.test(outil.slice(p.length)))
 
+export const REFUS_ENVOI = 'Envoi à valider : clique « Autoriser un envoi » dans /equipe ou réponds en commençant par « ok envoie »'
+export const REFUS_ENVOI_SOUS_AGENT = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+
+// Envoi : mail (le brouillon `create_draft` reste permis), e-mailing HubSpot, puis tout outil MCP qui envoie ou programme (send, survey, reply, respond, schedule_campaign ; hors lecture) : `manage_campaign_objects` reste une écriture de CRM, pas un envoi.
+const ENVOI = ['mcp__claude_ai_Gmail__send_message', 'mcp__claude_ai_Gmail__reply', 'mcp__claude_ai_Gmail__forward', 'mcp__claude_ai_HubSpot__manage_marketing_email']
+export const estEnvoi = (outil: string): boolean => {
+  if (ENVOI.some((x) => x.toLowerCase() === outil.toLowerCase())) return true
+  const nom = (outil.split('__').pop() ?? '').toLowerCase()
+  return outil.startsWith('mcp__') && /send|survey|reply|respond|schedule_campaign/.test(nom) && !/(^|[_-])(get|list|read|view)[_-]|search/.test(nom)
+}
+
 export const REFUS_AGENT_SOUS_AGENT = 'Un seul niveau : un employé appelé ne lance pas de sous-agent (outil Agent refusé).'
 
 export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; sousType?: string; autorisationPublication: boolean; enSousAgent?: boolean }): Decision {
@@ -73,6 +84,7 @@ export function decider(o: { liberte: Liberte | null; cle: string | null; outil:
     if (estDepense(o.outil)) return { refuser: REFUS_DEPENSE_SOUS_AGENT }
   }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
+  if (o.liberte === 'demande-d-abord' && estEnvoi(o.outil) && !o.autorisationPublication) return { refuser: o.enSousAgent ? REFUS_ENVOI_SOUS_AGENT : REFUS_ENVOI }
   if (o.cle === 'maintenance' && o.outil === 'Bash' && DESTRUCTIF.test(o.commande ?? '')) return { avertir: 'Maintenance : commande destructrice, vérifie avant de continuer.' }
   return {}
 }
@@ -87,4 +99,7 @@ export function ajouterTrailer(commande: string, nom: string): string | null {
 }
 
 // « ok publie » en tête seulement : citée ou au milieu d'une phrase, l'expression n'accorde rien.
-export const estAccordPublication = (message: string): boolean => /^\s*ok\s+publie\b/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))
+export const estAccordPublication = (message: string): boolean => /^\s*ok\s+publie\b(?!\s+(pas|plus|jamais)\b)/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))
+
+// « ok envoie » en tête seulement, comme « ok publie » ; l'un n'accorde pas l'autre.
+export const estAccordEnvoi = (message: string): boolean => /^\s*ok\s+envoie\b(?!\s+(pas|plus|jamais)\b)/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))

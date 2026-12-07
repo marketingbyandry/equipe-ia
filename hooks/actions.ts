@@ -1,11 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { Combo, Demande } from '../types'
+import type { Boite, Combo, Demande } from '../types'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
 import type { Liberte } from '../src/fiche'
-import { plusStricte } from '../src/liberte'
+import { boite, empruntsValides } from '../src/filtrage'
+import { estEnvoi, plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
 import { borner, ecrireLigne, rejouerFile } from '../src/vault'
@@ -23,6 +24,8 @@ const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const,
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
 const sectionFigee = atom({ plugin: 'equipe-ia', key: 'section' } as const, null)
 const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
+// Liste de la session principale : socle ∪ boîte du titulaire, figée tant qu'une compaction ne la recalcule pas (null : pas de filtre).
+const filtre = atom({ plugin: 'equipe-ia', key: 'filtre' } as const, null as Boite | null, { shape: 'filtre-1' })
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
 export type Dollar = EngineInterface
@@ -68,10 +71,11 @@ export async function noterRefus($: Dollar, cle: string, outil: string): Promise
 }
 
 // Message d'Antoine : un accord convertit les refus en attente, tout autre message les périme (les accords déjà donnés, eux, tombent en fin de tour).
-export async function majAccords($: Dollar, accord: boolean): Promise<void> {
+// `envoi` : l'accord est un « ok envoie » (ou le bouton d'envoi) : il ne convertit que les refus d'envoi, « ok publie » que les autres.
+export async function majAccords($: Dollar, accord: boolean, envoi = false): Promise<void> {
   const attente = await read($, refusPublication)
   await update($, refusPublication, () => [])
-  if (accord) await update($, accordsPublication, () => attente)
+  if (accord) await update($, accordsPublication, () => attente.filter((d) => estEnvoi(d.outil) === envoi))
 }
 
 // Consomme l'accord de (cle, outil) dans le callback d'update : deux appels parallèles, un seul passe.
@@ -276,6 +280,28 @@ export async function suspendreSiRemplace($: Dollar): Promise<void> {
   }
 }
 
+// Filtrage : réglage de la personne, gardé dans le store (défaut : non).
+export async function filtrageActif($: Dollar): Promise<boolean> {
+  return (await $.store.get('filtrage')) === true
+}
+
+export async function basculerFiltrage($: Dollar): Promise<void> {
+  await $.store.set('filtrage', !(await filtrageActif($)))
+  await figerFiltre($, true)
+}
+
+// Fige la liste au premier réveil (ou la recalcule avec `recalculer`, à la compaction : le cache du prompt est de toute façon refait). Sans `breakPromptCache`, un réveil après la première requête n'agit qu'à la prochaine compaction.
+export async function figerFiltre($: Dollar, recalculer = false): Promise<void> {
+  if (!recalculer && (await read($, filtre)) !== null) return
+  const cle = await read($, titulaire)
+  const f = cle !== null && (await filtrageActif($)) ? await lireFiche(fsDe($), proc.vault, cle) : null
+  const neuf = f === null ? null : boite(f.outils, f.agents, empruntsValides(f.emprunts).valides)
+  if (neuf === null && (await read($, filtre)) === null) return
+  await update($, filtre, () => neuf)
+  await $.ui.invalidate('tool.offer')
+  await $.ui.invalidate('prompt.attachment')
+}
+
 export async function basculerAuto($: Dollar): Promise<void> {
   await $.store.set('auto', !(await autoActif($)))
   await majStatut($)
@@ -306,6 +332,7 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
     return cle === null ? autres : { ...autres, [sid]: { cle, t: Date.now() } }
   }).catch((err) => $.ui.log(`equipe-ia: titulaires ${String(err)}`, { to: 'debug' }))
   await figerSection($)
+  await figerFiltre($)
   await majStatut($)
   await rafraichir($)
 }
@@ -321,6 +348,7 @@ export async function restaurer($: Dollar): Promise<void> {
   const t = tous[sid]
   if (t && employe(t.cle)) await update($, titulaire, () => t.cle)
   await figerSection($)
+  await figerFiltre($)
   await majStatut($)
 }
 

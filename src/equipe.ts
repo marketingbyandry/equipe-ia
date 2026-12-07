@@ -21,6 +21,9 @@ export const EMPLOYES: ReadonlyArray<Employe> = [
   { cle: 'cm', nom: 'Community manager', alias: ['community manager', 'community'], niveau: 'technicien', liberte: 'demande-d-abord', mission: 'déploie sur les réseaux, programme, répond', motsCles: ['publier', 'publication', 'programmer', 'post', 'réseaux sociaux', 'instagram', 'tiktok', 'linkedin', 'buffer'] },
   { cle: 'veilleur', nom: 'Veilleur', alias: ['veille'], niveau: 'technicien', liberte: 'lecture-seule', mission: 'veille, scraping, données publiques, veille outils mensuelle', motsCles: ['veille', 'scraping', 'scraper', 'données publiques', 'collecter', 'surveiller'] },
   { cle: 'maintenance', nom: 'Maintenance', alias: ['maint'], niveau: 'technicien', liberte: 'autonome', mission: 'santé du Mac et de la stack ; avertit avant commande destructrice', motsCles: ['mac', 'disque', 'mise à jour', 'launchd', 'santé', 'nettoyage', 'brew', 'cron'] },
+  { cle: 'enqueteur', nom: 'Enquêteur', alias: [], niveau: 'technicien', liberte: 'demande-d-abord', mission: "recherche utilisateur : entretiens, sondages, synthèse ; l'envoi d'un sondage demande ton accord", motsCles: ['entretien', 'interview', 'sondage', 'questionnaire', 'verbatim', 'persona', 'recherche utilisateur'] },
+  { cle: 'analyste', nom: 'Analyste', alias: [], niveau: 'technicien', liberte: 'lecture-seule', mission: 'métriques, analytics, rapports chiffrés ; lit, ne modifie rien', motsCles: ['métrique', 'métriques', 'kpi', 'analytics', 'trafic', 'conversion', 'tableau de bord', 'posthog', 'rapport'] },
+  { cle: 'service-client', nom: 'Service client', alias: ['sav', 'support'], niveau: 'technicien', liberte: 'demande-d-abord', mission: 'tickets, avis, boîte mail clients ; toute réponse envoyée demande ton accord', motsCles: ['ticket', 'avis client', 'réclamation', 'sav', 'support client', 'réputation', 'boîte mail'] },
 ]
 
 export const COMBINAISONS: ReadonlyArray<{ id: string; nom: string; recommandee: boolean; maillons: string[] }> = [
@@ -66,16 +69,18 @@ export function lireArobase(message: string): { cle: string; reste: string } | n
   return { cle: trouve.cle, reste: apres.slice(i).trim() }
 }
 
-// Ordre = priorité : `*reviewer` avant `everything-claude-code:*`.
+// Ordre = priorité : `impeccable-finish-reviewer` (Créateur) avant `.*reviewer` ; `.*reviewer` avant `everything-claude-code:.*`. Source : note « attribution des outils v2 ».
 const AGENTS: ReadonlyArray<[RegExp, string]> = [
+  [/^impeccable-(asset-producer|documenter|manual-edit-applier|finish-reviewer)$/, 'createur'],
   [/^(quality-reviewer|reality checker|evidence collector|.*reviewer)$/, 'relecteur'],
-  [/^(dev-builder|security-auditor|plan|everything-claude-code:.*|vercel:.*)$/, 'builder'],
+  [/^(dev-builder|security-auditor|plan|explore|everything-claude-code:.*|vercel:.*)$/, 'builder'],
   [/^(content-builder|content creator|document generator)$/, 'plume'],
-  [/^(ui designer|ux researcher|whimsy injector|impeccable-(asset-producer|documenter|manual-edit-applier))$/, 'createur'],
+  [/^(ui designer|whimsy injector)$/, 'createur'],
+  [/^(ux researcher|research synthesist)$/, 'enqueteur'],
   [/^(business strategist|executive summary generator)$/, 'conseiller'],
   [/^chief of staff$/, 'chef'],
   [/^(seo specialist|ai citation strategist|aeo foundations architect|brand guardian)$/, 'marketeur'],
-  [/^(research synthesist|web-fetch|explore)$/, 'veilleur'],
+  [/^web-fetch$/, 'veilleur'],
   [/^(statusline-setup|claude-code-guide)$/, 'maintenance'],
 ]
 

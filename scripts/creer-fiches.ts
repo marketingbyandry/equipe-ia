@@ -1,17 +1,19 @@
 // Crée les notes `Agents HQ/Équipe/<Employé>.md` du vault (jamais d'écrasement).
-// Usage : npx tsx scripts/creer-fiches.ts [--dry] [chemin du vault]
+// Usage : npx tsx scripts/creer-fiches.ts [--dry] [--maj] [chemin du vault]
+// --maj : remplace aussi, dans les notes existantes, les seules lignes `outils:` et `agents:` du frontmatter (écriture conditionnelle).
 // --dry : n'écrit rien, affiche seulement ce qui serait créé et les effectifs outils/agents lus.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname } from 'node:path'
 import { EMPLOYES } from '../src/equipe'
-import { creerFiches, extraireAttribution } from '../src/creer-fiches'
+import { creerFiches, extraireAttribution, majOutilsAgents } from '../src/creer-fiches'
 import type { Fs } from '../src/vault'
 
 const args = process.argv.slice(2)
 const dry = args.includes('--dry')
+const maj = args.includes('--maj')
 const vault = args.find((a) => !a.startsWith('--')) ?? `${homedir()}/Documents/Obsidian Vault`
-const note = `${vault}/Agents HQ/Projets/Équipe IA — attribution des outils.md`
+const note = `${vault}/Agents HQ/Projets/Équipe IA — attribution des outils v2 2026-12-07.md`
 
 if (!existsSync(note)) {
   console.error(`Note d'attribution introuvable : ${note}`)
@@ -41,12 +43,22 @@ const fs: Fs = {
     return true
   },
   list: async (d) => (existsSync(d) ? readdirSync(d) : []),
-  // Le script ne fait que créer (flag wx) : pas de version à suivre.
-  version: async () => null,
-  writeIf: async () => false,
+  // Version = mtime : une note modifiée entre la lecture et l'écriture (journal) n'est pas écrasée.
+  version: async (p) => Math.floor(statSync(p).mtimeMs),
+  writeIf: async (p, s, v) => {
+    if (dry || v === null || Math.floor(statSync(p).mtimeMs) !== v) return dry
+    writeFileSync(p, s)
+    return true
+  },
 }
 
-creerFiches(fs, vault, attribution).then((r) => {
+async function main(): Promise<void> {
+  if (maj) {
+    const m = await majOutilsAgents(fs, vault, attribution)
+    console.log(`${dry ? '[dry] ' : ''}outils/agents mis à jour : ${m.maj.join(', ') || '(aucun)'} · inchangés : ${m.inchanges.join(', ') || '(aucun)'} · échecs : ${m.echecs.join(', ') || '(aucun)'}`)
+  }
+  const r = await creerFiches(fs, vault, attribution)
   console.log(`${dry ? '[dry] ' : ''}créées : ${r.crees.join(', ') || '(aucune)'}`)
   console.log(`ignorées (déjà présentes) : ${r.ignores.join(', ') || '(aucune)'}`)
-})
+}
+void main()
