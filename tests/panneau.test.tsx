@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { EMPLOYES } from '../src/equipe'
-import { HOME, aujourdhui, brancher, demarrer, dire, note } from './moteur'
+import { HOME, aujourdhui, brancher, demarrer, dire, note, reponse } from './moteur'
 
 const PANE = {
   plugin: 'equipe-ia',
@@ -132,6 +132,20 @@ test('Community manager : bouton « Autoriser une publication » ouvre un seul a
   await ui.press({ key: 'autoriser' })
   expect((await post()).deny).toBeUndefined()
   expect((await post()).deny).toBeDefined()
+  await ui.unmount()
+})
+
+test('parcours réel : refus, fin de tour, bouton, message ordinaire, publication acceptée', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@cm programme le post')
+  const post = () => $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })
+  expect((await post()).deny).toBeDefined()
+  await reponse($, 'à valider')
+  const ui = await monter($, 'desktop')
+  await ui.press({ key: 'autoriser' })
+  await dire($, 'vas-y')
+  expect((await post()).deny).toBeUndefined()
   await ui.unmount()
 })
 

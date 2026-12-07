@@ -67,11 +67,11 @@ export async function noterRefus($: Dollar, cle: string, outil: string): Promise
   await update($, refusPublication, (l) => (l.some((x) => x.cle === cle && x.outil === outil) ? l : [...l.slice(-19), { cle, outil }]))
 }
 
-// Message d'Antoine : un accord convertit les refus en attente, tout autre message les périme.
+// Message d'Antoine : un accord convertit les refus en attente, tout autre message les périme (les accords déjà donnés, eux, tombent en fin de tour).
 export async function majAccords($: Dollar, accord: boolean): Promise<void> {
   const attente = await read($, refusPublication)
   await update($, refusPublication, () => [])
-  await update($, accordsPublication, () => (accord ? attente : []))
+  if (accord) await update($, accordsPublication, () => attente)
 }
 
 // Consomme l'accord de (cle, outil) dans le callback d'update : deux appels parallèles, un seul passe.
