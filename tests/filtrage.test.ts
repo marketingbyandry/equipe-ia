@@ -34,7 +34,7 @@ test('agents : nom exact (insensible à la casse), préfixe de plugin facultatif
   expect(agentOffert('everything-claude-code:architect', b)).toBe(true)
   expect(agentOffert('plan', b)).toBe(true)
   expect(agentOffert('general-purpose', b)).toBe(true)
-  expect(agentOffert('quality-reviewer', b)).toBe(false)
+  expect(agentOffert('Reality Checker', b)).toBe(false)
   expect(agentOffert('equipe-ia:builder', b)).toBe(false)
 })
 
@@ -85,4 +85,11 @@ test('emprunts : la casse et l étoile ne contournent pas la lecture', () => {
 
 test('socle : general-purpose, Explore et Plan toujours offerts', () => {
   for (const a of ['general-purpose', 'Explore', 'Plan']) expect(agentOffert(a, boite([], []))).toBe(true)
+})
+
+test('socle : quality-reviewer et les skills de débogage et de relecture toujours offerts', () => {
+  const b = boite([], [])
+  expect(agentOffert('quality-reviewer', b)).toBe(true)
+  const liste = '- superpowers:systematic-debugging: d.\n- superpowers:requesting-code-review: r.\n- zzz: x'
+  expect(filtrerListeSkills(liste, b)).toBe('- superpowers:systematic-debugging: d.\n- superpowers:requesting-code-review: r.')
 })

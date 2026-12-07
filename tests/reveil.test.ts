@@ -48,3 +48,19 @@ test('combinaison 7, maillon 2 : Createur courant, Community manager ensuite', (
 test('sans combinaison : pas de ligne de chaine', () => {
   expect(construireSection(base())).not.toContain('maillon courant')
 })
+
+test('annuaire : une ligne par autre employé (clé et spécialité), la consigne demander_a, environ 150 tokens', () => {
+  const s = construireSection(base())
+  const a = s.slice(s.indexOf('### Annuaire'), s.indexOf('### Rappels'))
+  for (const e of EMPLOYES.filter((x) => x.cle !== 'createur')) expect(a).toMatch(new RegExp(`^- ${e.cle} : \\S`, 'm'))
+  expect(a).not.toMatch(/^- createur :/m)
+  expect(a).toContain('demander_a(clé, …)')
+  expect(a.length).toBeLessThanOrEqual(800)
+})
+
+test('annuaire : jamais tronqué, même avec une fiche énorme', () => {
+  const s = construireSection(base({ fiche: 'x'.repeat(20000), regles: 'r'.repeat(20000) }))
+  expect(s.length).toBeLessThanOrEqual(MAX_SECTION)
+  expect(s).toContain('- service-client : ')
+  expect(s).toContain('demander_a(clé, …)')
+})

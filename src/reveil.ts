@@ -1,6 +1,23 @@
 import { COMBINAISONS, EMPLOYES } from './equipe'
 import type { Fiche } from './fiche'
 
+// Spécialité de chaque employé en quelques mots : l'employé sait à qui demander un outil qu'il n'a pas.
+const SPECIALITES: Record<string, string> = {
+  chef: 'priorités, plan, garde-fous',
+  conseiller: 'stratégie, marché, modèle économique',
+  marketeur: 'audience, canaux, campagnes, SEO',
+  relecteur: 'contrôle qualité, revue de code',
+  builder: 'code, sites, déploiement',
+  createur: 'visuels, design, vidéo',
+  plume: 'textes, pages, documents',
+  cm: 'publication sur les réseaux',
+  veilleur: 'veille, scraping, sources publiques',
+  maintenance: 'santé du Mac et de la stack',
+  enqueteur: 'entretiens, sondages, synthèse',
+  analyste: 'métriques, analytics, rapports',
+  'service-client': 'tickets, avis, boîte mail clients',
+}
+
 export const MAX_SECTION = 6000
 const LIGNES_JOURNAL = 5
 
@@ -30,6 +47,11 @@ export function construireSection(f: Fiche, combo?: { id: string; index: number 
     `Agents : ${f.agents.join(', ') || '(aucun)'}`,
     'Utilise ces outils en priorité ; les MCP se chargent à la demande via ToolSearch ; emprunter un outil d\'un autre employé est permis, dis-le.',
   ].join('\n')
+  const annuaire = [
+    '### Annuaire',
+    ...EMPLOYES.filter((e) => e.cle !== f.cle).map((e) => `- ${e.cle} : ${SPECIALITES[e.cle] ?? e.mission}`),
+    'Pour un outil d\'un autre employé : demander_a(clé, …).',
+  ].join('\n')
   const rappels = [
     '### Rappels',
     '- Termine par une ligne `bilan::`.',
@@ -39,7 +61,7 @@ export function construireSection(f: Fiche, combo?: { id: string; index: number 
   ].join('\n')
   const journal = f.journal.length > 0 ? `### Dernières interventions\n${f.journal.slice(0, LIGNES_JOURNAL).join('\n')}` : ''
 
-  const fixe = [entete, outils, rappels, journal].filter(Boolean).join('\n\n')
+  const fixe = [entete, outils, annuaire, rappels, journal].filter(Boolean).join('\n\n')
   // 2 sauts de ligne + titre par section variable : on réserve la place avant de répartir.
   let reste = MAX_SECTION - fixe.length
   const bloc = (titre: string, texte: string) => {
@@ -50,5 +72,5 @@ export function construireSection(f: Fiche, combo?: { id: string; index: number 
   }
   const fiche = f.fiche ? bloc('### Fiche', f.fiche) : ''
   const regles = f.regles ? bloc('### Règles apprises', f.regles) : ''
-  return [entete, outils, rappels, fiche, regles, journal].filter(Boolean).join('\n\n')
+  return [entete, outils, annuaire, rappels, fiche, regles, journal].filter(Boolean).join('\n\n')
 }
