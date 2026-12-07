@@ -300,10 +300,11 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
   await viderAccords($)
   await update($, contextePending, () => cle !== null)
   const sid = await $.session.id()
+  // Des conflits répétés ne doivent pas laisser le réveil à mi-chemin : le titulaire est déjà posé, seule la mémoire entre sessions manque.
   await modifierCle<Titulaires>($, 'titulaires', {}, (tous) => {
     const { [sid]: _, ...autres } = tous
     return cle === null ? autres : { ...autres, [sid]: { cle, t: Date.now() } }
-  })
+  }).catch((err) => $.ui.log(`equipe-ia: titulaires ${String(err)}`, { to: 'debug' }))
   await figerSection($)
   await majStatut($)
   await rafraichir($)
@@ -312,7 +313,11 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
 // Restaure le titulaire d'une session reprise ; purge les entrées de plus de 30 jours.
 export async function restaurer($: Dollar): Promise<void> {
   const sid = await $.session.id()
-  const tous = await modifierCle<Titulaires>($, 'titulaires', {}, (t) => Object.fromEntries(Object.entries(t).filter(([, v]) => Date.now() - v.t < JOURS_30)))
+  const purge = (t: Titulaires) => Object.fromEntries(Object.entries(t).filter(([, v]) => Date.now() - v.t < JOURS_30))
+  const tous = await modifierCle<Titulaires>($, 'titulaires', {}, purge).catch(async (err) => {
+    $.ui.log(`equipe-ia: titulaires ${String(err)}`, { to: 'debug' })
+    return purge(((await $.store.get('titulaires')) as Titulaires | undefined) ?? {})
+  })
   const t = tous[sid]
   if (t && employe(t.cle)) await update($, titulaire, () => t.cle)
   await figerSection($)

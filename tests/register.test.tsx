@@ -395,3 +395,14 @@ test('Veilleur : écriture, Notion et délégation à un employé refusées ; le
   expect((await $.tool.call({ tool: 'Agent', subagent_type: 'Explore', description: 'Chercher', prompt: 'x' })).deny).toBeUndefined()
   expect((await $.tool.call({ tool: 'Read', file_path: '/x' })).deny).toBeUndefined()
 })
+
+test('titulaires : conflits répétés du store, le réveil va quand même jusqu’au bout', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  let n = 100
+  m.avant = (cible) => {
+    if (cible === 'store:titulaires') m.versions.set('store:titulaires', n++)
+  }
+  await dire($, '@builder go')
+  expect(m.statuts.at(-1)).toBe('◆ Builder')
+})
