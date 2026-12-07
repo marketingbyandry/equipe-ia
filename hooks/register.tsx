@@ -11,6 +11,7 @@ import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { PANNEAU, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
+import { REFUS_NON_IDENTIFIE } from '../src/commande'
 import { SPEC_OUTIL, enregistrerCommande, interrompreAppels, rendreAppel } from './commande'
 import { enregistrerPanneau } from './panneau'
 
@@ -176,8 +177,10 @@ export const register: Register = (on, options) => {
       if (e.agentId !== undefined && proc.expires.has(e.agentId)) return { deny: "Cet employé appelé n'est plus attendu (délai dépassé) : aucune action permise." }
       // Un sous-agent appelé par demander_a agit sous la liberté de l'appelé (la plus stricte de la table et de sa fiche), pas du titulaire.
       const cleDeLAppele = (await cleAppele($, e.agentId)) ?? undefined
+      // Un sous-agent qu'on ne sait pas relier à un appel, né pendant un appel en cours, n'hérite pas de la liberté du titulaire.
+      if (e.agentId !== undefined && cleDeLAppele === undefined && proc.appeles.size > 0) return { deny: REFUS_NON_IDENTIFIE }
       const emp = employe(cleDeLAppele ?? (await read($, titulaire)))
-      const effective = (cleDeLAppele !== undefined && emp ? plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte) : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
+      const effective = (cleDeLAppele !== undefined && emp ? plusStricte(plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte), proc.planchers.get(e.agentId!) ?? 'autonome') : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
       const outil: string = e.tool
       if (emp) {
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.

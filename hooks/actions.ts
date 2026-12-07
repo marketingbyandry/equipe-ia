@@ -4,6 +4,7 @@ import type { Combo } from '../types'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
+import type { Liberte } from '../src/fiche'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
@@ -32,8 +33,10 @@ export const proc = {
   vault: '',
   projet: '',
   aPrevenu: false,
-  // Commande interne : description unique d'un appel en cours -> clé de l'employé appelé.
-  appeles: new Map<string, string>(),
+  // Commande interne : description unique d'un appel en cours -> employé appelé et liberté de l'appelant au lancement (plancher de la sienne).
+  appeles: new Map<string, { cle: string; plancher: Liberte }>(),
+  // Id de sous-agent -> liberté de l'appelant.
+  planchers: new Map<string, Liberte>(),
   // Id de sous-agent -> clé : un sous-agent appelé le reste tant qu'il vit (même après un délai dépassé).
   agents: new Map<string, string>(),
   // Sous-agents dont le rendu n'est plus attendu : tout leur est refusé.
@@ -72,10 +75,11 @@ export async function cleAppele($: Dollar, agentId: string | undefined): Promise
   if (connu !== undefined) return connu
   if (proc.appeles.size === 0) return null
   const info = (await $.agent.list()).find((a) => a.id === agentId)
-  const cle = info && proc.appeles.get(info.description)
-  if (cle === undefined) return null
-  proc.agents.set(agentId, cle)
-  return cle
+  const appel = info && proc.appeles.get(info.description)
+  if (appel === undefined) return null
+  proc.agents.set(agentId, appel.cle)
+  proc.planchers.set(agentId, appel.plancher)
+  return appel.cle
 }
 
 export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())

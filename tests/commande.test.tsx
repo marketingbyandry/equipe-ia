@@ -292,3 +292,34 @@ test('tour principal interrompu : l’attente est purgée, l’agent arrêté, l
   expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag1' })).deny).toContain('plus attendu')
   await ui.unmount()
 })
+
+test('un sous-agent non identifié né pendant un appel en cours est refusé (pas la liberté du titulaire)', async ($, on) => {
+  let verdict: any
+  await demarrerCommande($, on, 'builder', async () => {
+    verdict = (await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: 'ag-etranger' })).deny
+  })
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(verdict).toContain('non identifié')
+})
+
+test('délégation : le sous-agent reçoit la liberté la plus stricte entre l’appelant et l’appelé', async ($, on) => {
+  const v: any[] = []
+  const m = await demarrerCommande($, on, 'veilleur', async (id) => {
+    v.push((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: id })).deny)
+    v.push((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: id })).deny)
+  })
+  // Builder est autonome : sans plancher, le Veilleur contournerait sa lecture seule en lui déléguant.
+  await demanderA($, { employe: 'builder', demande: 'écris le fichier' })
+  expect(m.spawns[0].prompt).toContain('lecture-seule')
+  expect(v[0]).toContain('Lecture seule')
+  expect(v[1]).toBeUndefined()
+})
+
+test('délégation : un appelant autonome n’affaiblit pas la liberté de l’appelé', async ($, on) => {
+  const v: any[] = []
+  await demarrerCommande($, on, 'builder', async (id) => {
+    v.push((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: id })).deny)
+  })
+  await demanderA($, { employe: 'veilleur', demande: 'veille' })
+  expect(v[0]).toContain('Lecture seule')
+})
