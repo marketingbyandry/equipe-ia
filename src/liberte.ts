@@ -6,7 +6,7 @@ export const plusStricte = (a: Liberte, b: Liberte): Liberte => (RANG[b] > RANG[
 
 export type Decision = { refuser?: string; avertir?: string }
 
-export const REFUS_PUBLICATION = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou écris « ok publie »'
+export const REFUS_PUBLICATION = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou réponds en commençant par « ok publie »'
 
 // Dans le sous-agent d'un employé appelé : le message nomme le cas exact et dit comment autoriser (le bouton du panneau n'y est pas toujours visible, « ok publie » marche toujours).
 export const REFUS_PUBLICATION_SOUS_AGENT = 'Publication à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
@@ -19,8 +19,9 @@ const PUBLICATION_PREFIXES = ['mcp__plugin_small-business_tiktok__', 'mcp__claud
 const OUTILS_LECTURE = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'mcp__equipe-ia__demander_a']
 const AGENTS_LECTURE = ['Explore', 'Plan']
 // Testé sur le nom de l'outil seul (après le dernier `__`) : le nom du serveur ne blanchit rien.
-const MCP_LECTURE = /get_|list_|search|read_|fetch|view_|query/
-const MCP_ECRITURE = /create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec/
+const MCP_LECTURE = /(^|[_-])(get|list|read|view)[_-]|search|fetch|query/
+// graphql et sql peuvent porter une mutation ou une écriture : jamais en lecture seule.
+const MCP_ECRITURE = /graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec/
 const BASH_LECTURE = ['ls', 'cat', 'head', 'tail', 'grep', 'wc', 'pwd', 'echo', 'which', 'stat', 'du', 'df', 'diff', 'find', 'basename', 'dirname', 'realpath']
 const GIT_LECTURE = ['log', 'status', 'diff', 'show', 'rev-parse', 'ls-files', 'blame', 'describe', 'shortlog', 'grep', 'ls-tree', 'cat-file', 'rev-list']
 

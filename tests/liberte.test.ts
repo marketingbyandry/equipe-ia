@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { plusStricte, ajouterTrailer, decider, estAccordPublication, estPublication } from '../src/liberte'
 
-const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou écris « ok publie »'
+const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou réponds en commençant par « ok publie »'
 const cm = { liberte: 'demande-d-abord', cle: 'cm' } as const
 const veilleur = { liberte: 'lecture-seule', cle: 'veilleur' } as const
 
@@ -131,9 +131,9 @@ const lect = (outil: string, extra: Record<string, unknown> = {}) => decider({ .
 const bash = (commande: string) => lect('Bash', { commande })
 
 test('lecture seule : outils d’écriture ou inconnus refusés, outils de lecture permis', () => {
-  for (const outil of ['Write', 'Edit', 'NotebookEdit', 'mcp__notion__notion-update-page', 'mcp__claude_ai_Google_Drive__create_file', 'mcp__plugin_small-business_shopify__update_product', 'mcp__claude_ai_Gmail__send_message', 'mcp__x__get_and_delete_all', 'Quoi'])
+  for (const outil of ['Write', 'Edit', 'NotebookEdit', 'mcp__notion__notion-update-page', 'mcp__claude_ai_Google_Drive__create_file', 'mcp__plugin_small-business_shopify__update_product', 'mcp__claude_ai_Gmail__send_message', 'mcp__x__get_and_delete_all', 'mcp__shopify__graphql_query', 'mcp__db__sql_query_write', 'Quoi'])
     expect(lect(outil).refuser).toContain('Lecture seule')
-  for (const outil of ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'mcp__equipe-ia__demander_a', 'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Google_Drive__read_file_content', 'mcp__claude_ai_Google_Drive__list_recent_files', 'mcp__notion__notion-fetch', 'mcp__claude_ai_Posthog__query_run', 'mcp__buffer__get_post', 'mcp__buffer__list_posts'])
+  for (const outil of ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'mcp__equipe-ia__demander_a', 'mcp__claude_ai_Gmail__search_threads', 'mcp__claude_ai_Google_Drive__read_file_content', 'mcp__claude_ai_Google_Drive__list_recent_files', 'mcp__notion__notion-fetch', 'mcp__claude_ai_Posthog__query_run', 'mcp__buffer__get_post', 'mcp__buffer__list_posts', 'mcp__notion__notion-search', 'mcp__x__list-items'])
     expect(lect(outil)).toEqual({})
 })
 
