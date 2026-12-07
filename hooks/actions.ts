@@ -7,7 +7,7 @@ import { ligneSession } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
-import { ecrireLigne, rejouerFile } from '../src/vault'
+import { borner, ecrireLigne, rejouerFile } from '../src/vault'
 import type { EnAttente, Fs } from '../src/vault'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -151,7 +151,7 @@ export function ecrireOuFile($: Dollar, cle: string, ligne: string): Promise<voi
   return enSerie(async () => {
     const date = aujourdhui()
     if (await ecrireLigne(fsDe($), proc.vault, cle, ligne, date)) return
-    await modifierFile($, (f) => [...f, { cle, ligne, date }])
+    await modifierFile($, (f) => borner([...f, { cle, ligne, date }]))
     if (!proc.aPrevenu) {
       proc.aPrevenu = true
       $.ui.toast('Journal Équipe : écriture impossible, nouvel essai à la prochaine session')
@@ -165,7 +165,7 @@ export function rejouer($: Dollar): Promise<void> {
     const prises = await modifierFile($, () => [])
     if (prises.length === 0) return
     const reste = await rejouerFile(fsDe($), proc.vault, prises)
-    if (reste.length > 0) await modifierFile($, (f) => [...f, ...reste])
+    if (reste.length > 0) await modifierFile($, (f) => borner([...f, ...reste]))
   })
 }
 

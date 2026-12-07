@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { cheminFiche, ecrireLigne, lireFiche, rejouerFile } from '../src/vault'
+import { MAX_FILE, borner, cheminFiche, ecrireLigne, lireFiche, rejouerFile } from '../src/vault'
 import type { Fs } from '../src/vault'
 
 const V = '/v'
@@ -109,8 +109,33 @@ test('rejouerFile : renvoie ce qui reste en echec', async () => {
     { cle: 'createur', ligne: '- a', date: '2026-12-02' },
     { cle: 'plume', ligne: '- b', date: '2026-12-02' },
   ])
-  expect(reste).toEqual([{ cle: 'plume', ligne: '- b', date: '2026-12-02' }])
+  expect(reste).toEqual([{ cle: 'plume', ligne: '- b', date: '2026-12-02', essais: 1 }])
   expect(d[cheminFiche(V, 'Créateur')]).toContain('- a')
+})
+
+test('rejouerFile : une ligne est abandonnée au 5e échec ou après 30 jours', async () => {
+  const fs = fsMemoire({})
+  const jour = (d: string) => Date.parse(d)
+  const maintenant = jour('2026-12-07')
+  const reste = await rejouerFile(
+    fs,
+    V,
+    [
+      { cle: 'plume', ligne: '- 4 essais', date: '2026-12-02', essais: 4 },
+      { cle: 'plume', ligne: '- 3 essais', date: '2026-12-02', essais: 3 },
+      { cle: 'plume', ligne: '- vieille', date: '2026-10-01' },
+      { cle: 'plume', ligne: '- neuve', date: '2026-12-02' },
+    ],
+    maintenant,
+  )
+  expect(reste.map((x) => [x.ligne, x.essais])).toEqual([['- 3 essais', 4], ['- neuve', 1]])
+})
+
+test('borner : la file garde les 200 entrées les plus récentes', () => {
+  const file = Array.from({ length: MAX_FILE + 5 }, (_, i) => ({ cle: 'plume', ligne: `- ${i}`, date: '2026-12-02' }))
+  const b = borner(file)
+  expect(b).toHaveLength(MAX_FILE)
+  expect(b[0]!.ligne).toBe('- 5')
 })
 
 test('conflit d ecriture : la note est relue et l ecriture rejouee, rien n est perdu', async () => {
