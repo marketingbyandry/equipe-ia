@@ -287,6 +287,7 @@ export async function filtrageActif($: Dollar): Promise<boolean> {
 
 export async function basculerFiltrage($: Dollar): Promise<void> {
   await $.store.set('filtrage', !(await filtrageActif($)))
+  await figerFiltre($, true)
 }
 
 // Fige la liste au premier réveil (ou la recalcule avec `recalculer`, à la compaction : le cache du prompt est de toute façon refait). Sans `breakPromptCache`, un réveil après la première requête n'agit qu'à la prochaine compaction.

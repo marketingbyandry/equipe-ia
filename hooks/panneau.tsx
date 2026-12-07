@@ -105,7 +105,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
           </Box>
         )}
         <Button key="auto" label={`Auto : ${auto ? 'oui' : 'non'}`} variant={auto ? 'primary' : undefined} onPress={() => agir($, 'auto', () => basculerAuto($))} />
-        <Button key="filtrage" label={`Filtrage : ${filtrage ? 'oui' : 'non'}`} variant={filtrage ? 'primary' : undefined} onPress={() => agir($, 'filtrage', () => basculerFiltrage($))} />
+        <Button key="filtrage" label={`Filtrage : ${filtrage ? 'oui' : 'non'} (au prochain envoi ou à la compaction)`} variant={filtrage ? 'primary' : undefined} onPress={() => agir($, 'filtrage', () => basculerFiltrage($))} />
         <Box>
           <Button key="onglet-employes" label="Employés" variant={ongletCourant === 'employes' ? 'primary' : undefined} onPress={() => agir($, 'onglet', () => update($, onglet, () => 'employes').then(() => undefined))} />
           <Button key="onglet-combinaisons" label="Combinaisons" variant={ongletCourant === 'combinaisons' ? 'primary' : undefined} onPress={() => agir($, 'onglet', () => update($, onglet, () => 'combinaisons').then(() => undefined))} />

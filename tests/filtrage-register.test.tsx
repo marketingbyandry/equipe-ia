@@ -77,17 +77,18 @@ test('liste figée : un autre titulaire ne la change pas ; la compaction la reca
   expect(await skills($)).toBe('- cap: Cap.\n- firecrawl: Scrape.')
 })
 
-test('bascule de l interrupteur : la liste en cours ne bouge pas, la compaction applique le réglage', async ($, on) => {
+test('bascule de l interrupteur : la liste est recalculée tout de suite (le moteur la garde figée jusqu au prochain envoi ou à la compaction)', async ($, on) => {
   const m = await demarrerFiltre($, on)
   await dire($, '@builder go')
   const ui = await $.ui.mount(PANE)
-  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : oui')
+  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : oui (au prochain envoi ou à la compaction)')
   await ui.press({ key: 'filtrage' })
-  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non')
+  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non (au prochain envoi ou à la compaction)')
   expect(m.store.get('filtrage')).toBe(false)
-  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
-  await $.session.compact({ trigger: 'manual', messages: [] })
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  await ui.press({ key: 'filtrage' })
+  expect(m.store.get('filtrage')).toBe(true)
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
   await ui.unmount()
 })
 
@@ -102,7 +103,7 @@ test('session reprise : le titulaire restauré fige la liste dès le démarrage'
 test('interrupteur : défaut non, affiché dans le panneau', async ($, on) => {
   await demarrerFiltre($, on, false)
   const ui = await $.ui.mount(PANE)
-  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non')
+  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non (au prochain envoi ou à la compaction)')
   await ui.unmount()
 })
 
