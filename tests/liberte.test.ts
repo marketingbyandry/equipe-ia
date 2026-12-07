@@ -78,6 +78,13 @@ test('estAccordPublication', () => {
   expect(estAccordPublication('ok publie')).toBe(true)
   expect(estAccordPublication('non, ne publie pas')).toBe(false)
   expect(estAccordPublication('ok')).toBe(false)
+  expect(estAccordPublication('  Ok publie le post 2')).toBe(true)
+})
+
+test('estAccordPublication : « ok publie » doit être en tête du message', () => {
+  expect(estAccordPublication('je te dis ok publie')).toBe(false)
+  expect(estAccordPublication('non, ok publie')).toBe(false)
+  expect(estAccordPublication('relis ce texte : « ok publie »')).toBe(false)
 })
 
 test('plusStricte : lecture-seule > demande-d-abord > autonome', () => {

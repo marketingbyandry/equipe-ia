@@ -263,15 +263,27 @@ test('Agent refusé dans le sous-agent appelé ; Raylight non lecture demande l�
 
 test('l’accord « ok publie » ne vaut que pour le tour : fin de tour, il est périmé', async ($, on) => {
   const v: any[] = []
-  const m = await demarrerCommande($, on)
+  const m = await demarrerCommande($, on, 'builder', async (id) => {
+    v.push((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image', agentId: id })).deny)
+  })
+  await demanderA($, { employe: 'createur', demande: 'visuel' })
   await dire($, 'ok publie')
   await reponse($, 'fait')
-  m.surSpawn = async (id) => {
-    v.push((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image', agentId: id })).deny)
-    return RENDU
-  }
-  await demanderA($, { employe: 'createur', demande: 'visuel' })
+  await demanderA($, { employe: 'createur', demande: 'visuel 2' })
+  expect(m.spawns).toHaveLength(2)
   expect(v[0]).toContain('Dépense de crédits')
+  expect(v[1]).toContain('Dépense de crédits')
+})
+
+test('l’accord est propre à l’employé refusé : celui du cm ne sert pas au sous-agent appelé', async ($, on) => {
+  const v: any[] = []
+  await demarrerCommande($, on, 'cm', async (id) => {
+    v.push((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: id })).deny)
+  })
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeDefined()
+  await dire($, 'ok publie')
+  await demanderA($, { employe: 'createur', demande: 'visuel' })
+  expect(v[0]).toContain('Publication')
 })
 
 test('tour principal interrompu : l’attente est purgée, l’agent arrêté, la ligne « en cours » part', async ($, on) => {

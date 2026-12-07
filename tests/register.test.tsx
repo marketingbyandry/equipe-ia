@@ -306,14 +306,47 @@ test('rejeu : une session qui a déjà vidé la file ne la rejoue pas une second
   expect(m.store.get('file')).toEqual([])
 })
 
-test('deux publications en parallèle après « ok publie » : une seule passe', async ($, on) => {
+test('deux publications en parallèle après refus puis « ok publie » : une seule passe', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@cm programme')
+  const post = () => $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })
+  expect((await post()).deny).toBeDefined()
+  await dire($, 'ok publie')
+  const r = await Promise.all([post(), post()])
+  expect(r.filter((x: any) => x.deny === undefined)).toHaveLength(1)
+})
+
+test('accord ciblé : « ok publie » sans refus en attente n’ouvre rien', async ($, on) => {
   brancher(on)
   await demarrer($)
   await dire($, '@cm programme')
   await dire($, 'ok publie')
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeDefined()
+})
+
+test('accord ciblé : il ne vaut que pour l’outil refusé', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@cm programme')
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeDefined()
+  await dire($, 'ok publie')
+  expect((await $.tool.call({ tool: 'mcp__buffer__edit_post', text: 'x' })).deny).toBeDefined()
+  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeUndefined()
+})
+
+test('accord ciblé : « ok publie » doit être en tête du message, et un autre message périme le refus', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@cm programme')
   const post = () => $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })
-  const r = await Promise.all([post(), post()])
-  expect(r.filter((x: any) => x.deny === undefined)).toHaveLength(1)
+  expect((await post()).deny).toBeDefined()
+  await dire($, 'je te dis ok publie')
+  expect((await post()).deny).toBeDefined()
+  // Un refus d'avant un autre message ne compte plus : « ok publie » n'ouvre rien.
+  await dire($, 'bonjour')
+  await dire($, 'ok publie')
+  expect((await post()).deny).toBeDefined()
 })
 
 test('délégation refusée par le moteur : rien dans le journal', async ($, on) => {

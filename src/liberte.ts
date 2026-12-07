@@ -85,4 +85,5 @@ export function ajouterTrailer(commande: string, nom: string): string | null {
   return `${commande.trimEnd()} --trailer "Employé: ${nom}"`
 }
 
-export const estAccordPublication = (message: string): boolean => /\bok\s+publie\b/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))
+// « ok publie » en tête seulement : citée ou au milieu d'une phrase, l'expression n'accorde rien.
+export const estAccordPublication = (message: string): boolean => /^\s*ok\s+publie\b/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))

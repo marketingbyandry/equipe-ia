@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { Combo } from '../types'
+import type { Combo, Demande } from '../types'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
@@ -14,7 +14,9 @@ import type { EnAttente, Fs } from '../src/vault'
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
 const combo = atom({ plugin: 'equipe-ia', key: 'combo' } as const, null as Combo | null, { shape: 'combo-1' })
-const autorisationPublication = atom({ plugin: 'equipe-ia', key: 'autorisationPublication' } as const, false)
+// Accord ciblé : un refus de publication ou de dépense est noté (employé, outil) ; « ok publie » en tête de message le convertit en accord, valable pour ce couple et pour le tour.
+const refusPublication = atom({ plugin: 'equipe-ia', key: 'refusPublication' } as const, [] as Demande[], { shape: 'refus-publication-1' })
+const accordsPublication = atom({ plugin: 'equipe-ia', key: 'accordsPublication' } as const, [] as Demande[], { shape: 'accords-publication-1' })
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
@@ -59,6 +61,37 @@ export function attendreRendu(agentId: string): Promise<string | null> {
   const deja = proc.arrivees.get(agentId)
   if (deja !== undefined) return Promise.resolve(deja)
   return new Promise((ok) => proc.attentes.set(agentId, ok))
+}
+
+export async function noterRefus($: Dollar, cle: string, outil: string): Promise<void> {
+  await update($, refusPublication, (l) => (l.some((x) => x.cle === cle && x.outil === outil) ? l : [...l.slice(-19), { cle, outil }]))
+}
+
+// Message d'Antoine : un accord convertit les refus en attente, tout autre message les périme.
+export async function majAccords($: Dollar, accord: boolean): Promise<void> {
+  const attente = await read($, refusPublication)
+  await update($, refusPublication, () => [])
+  await update($, accordsPublication, () => (accord ? attente : []))
+}
+
+// Consomme l'accord de (cle, outil) dans le callback d'update : deux appels parallèles, un seul passe.
+export async function consommerAccord($: Dollar, cle: string, outil: string): Promise<boolean> {
+  let trouve = false
+  await update($, accordsPublication, (l) => {
+    const i = l.findIndex((x) => x.cle === cle && x.outil === outil)
+    trouve = i >= 0
+    return trouve ? l.filter((_, j) => j !== i) : l
+  })
+  return trouve
+}
+
+export async function perimerAccords($: Dollar): Promise<void> {
+  await update($, accordsPublication, () => [])
+}
+
+export async function viderAccords($: Dollar): Promise<void> {
+  await perimerAccords($)
+  await update($, refusPublication, () => [])
 }
 
 // Fin ou interruption du tour principal : plus rien n'est attendu.
@@ -264,7 +297,7 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
   await update($, depuisReveil, () => VIDE)
   await update($, suggestion, () => null)
   await update($, passage, () => false)
-  await update($, autorisationPublication, () => false)
+  await viderAccords($)
   await update($, contextePending, () => cle !== null)
   const sid = await $.session.id()
   await modifierCle<Titulaires>($, 'titulaires', {}, (tous) => {
