@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
-import { MAX_APPELS, REFUS_LIMITE, ligneRendu, promptAppele, verifierAppel } from '../src/commande'
+import { EMPLOYES } from '../src/equipe'
+import { MAX_APPELS, REFUS_LIMITE, ligneRendu, outilsAppele, promptAppele, promptSysteme, verifierAppel } from '../src/commande'
 import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
@@ -36,6 +37,21 @@ export const SPEC_OUTIL = {
 // Appels en cours : sous-agent -> de quoi finir le suivi (journal, ligne « en cours », délai).
 type Suivi = { cle: string; demandeur: string; courte: string; ligne: string; description: string; minuteur: { cancel: () => void }; detache: boolean }
 const suivis = new Map<string, Suivi>()
+
+// Type d'agent `equipe-ia:<cle>` : section de réveil lue maintenant, outils MCP listés maintenant (un serveur connecté depuis le démarrage y entre) ; rend son nom complet.
+export async function enregistrerEmploye($: Dollar, cle: string): Promise<string> {
+  const e = employe(cle)!
+  const f = await lireFiche(fsDe($), proc.vault, cle)
+  const section = construireSection({ ...f, liberte: plusStricte(e.liberte, f.liberte) })
+  const noms = (await $.tool.list()).map((t) => t.name)
+  const r = await $.agent.register({ name: cle, description: `${e.nom} : ${e.mission}`, prompt: promptSysteme(section), tools: outilsAppele(f.outils, noms), omitClaudeMd: true })
+  return r.agent
+}
+
+// Au démarrage, au mieux : demander_a réenregistre de toute façon le type qu'il lance.
+export async function enregistrerEquipe($: Dollar): Promise<void> {
+  for (const e of EMPLOYES) await enregistrerEmploye($, e.cle).catch((err) => $.ui.log(`equipe-ia: agent.register ${e.cle} ${String(err)}`, { to: 'debug' }))
+}
 
 export const estSuivi = (agentId: string): boolean => suivis.has(agentId)
 
@@ -102,10 +118,9 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       await rafraichir($)
       let id: string | undefined
       try {
-        const f = await lireFiche(fsDe($), proc.vault, cle)
-        const section = construireSection({ ...f, liberte: plusStricte(appele.liberte, f.liberte) })
+        const type = await enregistrerEmploye($, cle)
         proc.appeles.set(description, cle)
-        const lance = await $.agent.spawn({ prompt: promptAppele({ section, demandeur: nomDemandeur, demande, contexte }), description, subagentType: 'general-purpose' })
+        const lance = await $.agent.spawn({ prompt: promptAppele({ demandeur: nomDemandeur, demande, contexte }), description, subagentType: type })
         // Repli sur la liste des agents si le moteur ne rend pas l'id (le moteur d'essai ne le rend pas).
         id = lance.agentId ?? (await $.agent.list()).find((a) => a.description === description)?.id
         if (lance.deny !== undefined || id === undefined) return { deny: `demander_a : ${appele.nom} n'a pas pu démarrer (${lance.deny ?? "pas d'identifiant"}).` }

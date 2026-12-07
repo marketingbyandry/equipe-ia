@@ -36,11 +36,14 @@ export type Moteur = {
   agentsEnPanne?: boolean
   horloge: ReturnType<typeof mock.clock>
   outilsDeclares: any[]
+  // Types d'agents enregistrés par le mod (nom complet -> spec) et noms des outils que `tool.list` rend.
+  types: Map<string, any>
+  outilsListe: string[]
 }
 
 // Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
 export function brancher(on: any): Moteur {
-  const m: Moteur = { disque: {}, store: new Map(), statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], outilsDeclares: [], horloge: mock.clock(on) }
+  const m: Moteur = { disque: {}, store: new Map(), statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], outilsDeclares: [], types: new Map(), outilsListe: [], horloge: mock.clock(on) }
   for (const e of EMPLOYES) m.disque[note(e.nom)] = fiche(e)
   on('fs.exists', (_: any, e: any) => ({ value: e.path in m.disque }))
   on('fs.read', (_: any, e: any) => {
@@ -117,6 +120,11 @@ export function brancher(on: any): Moteur {
     m.outilsDeclares.push(e)
     return { value: { tool: 'mcp__equipe-ia__' + e.name } }
   })
+  on('agent.register', (_: any, e: any) => {
+    m.types.set('equipe-ia:' + e.name, e)
+    return { value: { agent: 'equipe-ia:' + e.name } }
+  })
+  on('tool.list', () => ({ value: m.outilsListe.map((name) => ({ name, description: '', mcp: name.startsWith('mcp__') })) }))
   on('agent.list', () => {
     if (m.agentsEnPanne) throw new Error('liste illisible')
     return { value: m.agents }
@@ -125,7 +133,7 @@ export function brancher(on: any): Moteur {
   on('agent.spawn', (_: any, e: any) => {
     m.spawns.push(e)
     const id = 'ag' + m.spawns.length
-    m.agents.push({ id, description: e.description, type: 'general-purpose', status: 'running', spawnedBy: 'equipe-ia', kind: 'local_agent' })
+    m.agents.push({ id, description: e.description, type: e.subagent_type, status: 'running', spawnedBy: 'equipe-ia', kind: 'local_agent' })
     setTimeout(async () => {
       const answer = (await m.surSpawn?.(id, e)) ?? ''
       await testDollar.turn.complete({ answer, durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', agentId: id })

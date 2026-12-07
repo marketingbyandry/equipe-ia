@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { OUTIL, brancher, composer, demanderA, demarrer, dire, note, reponse } from './moteur'
+import { EMPLOYES } from '../src/equipe'
+import { OUTIL, brancher, composer, demanderA, demarrer, dire, fiche, note, reponse } from './moteur'
 
 const PANE = {
   plugin: 'equipe-ia',
@@ -37,7 +38,8 @@ test('appel normal : rendu renvoyé, titulaire inchangé, toast, journal et inte
   expect(r.deny).toBeUndefined()
   expect(r.text ?? r.result).toContain('Palette : #111')
   expect(m.spawns).toHaveLength(1)
-  expect(m.spawns[0].prompt).toContain('tu es Créateur')
+  expect(m.spawns[0].subagent_type).toBe('equipe-ia:createur')
+  expect(m.spawns[0].prompt).not.toContain('tu es Créateur')
   expect(m.spawns[0].prompt).toContain('palette et logo')
   expect(m.spawns[0].prompt).toContain('site cabinet')
   expect(m.toasts).toContain('↪ Builder demande à Créateur : palette et logo')
@@ -45,6 +47,31 @@ test('appel normal : rendu renvoyé, titulaire inchangé, toast, journal et inte
   const n = m.disque[note('Créateur')]!
   expect(n).toMatch(/- \d{4}-\d{2}-\d{2} · equipe-ia · rendu pour Builder : palette et logo · palette et logo faits/)
   expect(n).toContain('interventions: 1')
+})
+
+test('un type d agent par employé, enregistré au démarrage : section de réveil, outils natifs + MCP de la boîte, CLAUDE.md omis', async ($, on) => {
+  const m = brancher(on)
+  m.outilsListe = ['Read', 'mcp__scrapling__fetch', 'mcp__buffer__create_post', 'mcp__equipe-ia__demander_a', 'mcp__plugin_claude-mem_mcp-search__search']
+  m.disque[note('Veilleur')] = fiche(EMPLOYES.find((e) => e.cle === 'veilleur')!).replace('outils: [outil-veilleur]', 'outils: ["mcp__scrapling__*"]')
+  await demarrer($)
+  expect([...m.types.keys()]).toEqual(EMPLOYES.map((e) => 'equipe-ia:' + e.cle))
+  const t = m.types.get('equipe-ia:veilleur')
+  expect(t.prompt).toContain('tu es Veilleur')
+  expect(t.prompt).toContain('Liberté : lecture-seule')
+  expect(t.prompt).toContain('français')
+  expect(t.tools).toEqual(expect.arrayContaining(['Read', 'Grep', 'Bash', 'Skill', 'mcp__scrapling__fetch', 'mcp__plugin_claude-mem_mcp-search__search']))
+  expect(t.tools).not.toContain('mcp__buffer__create_post')
+  expect(t.tools).not.toContain('mcp__equipe-ia__demander_a')
+  expect(t.tools).not.toContain('Agent')
+  expect(t.omitClaudeMd).toBe(true)
+})
+
+test('demander_a réenregistre le type de l appelé (fiche et outils à jour) avant de le lancer', async ($, on) => {
+  const m = await demarrerCommande($, on)
+  m.disque[note('Créateur')] = m.disque[note('Créateur')]!.replace('Fiche de Créateur.', 'Fiche refaite.')
+  await demanderA($, { employe: 'createur', demande: 'une palette' })
+  expect(m.types.get('equipe-ia:createur').prompt).toContain('Fiche refaite.')
+  expect(m.spawns[0].subagent_type).toBe('equipe-ia:createur')
 })
 
 test('le panneau affiche « en cours » pendant le travail, puis plus rien', async ($, on) => {
@@ -102,7 +129,7 @@ test('cm appelé : il prépare, il ne publie pas sans accord ; Veilleur en lectu
     refus.push((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: id })).deny)
   })
   await demanderA($, { employe: 'cm', demande: 'prépare le post' })
-  expect(m.spawns[0].prompt).toContain('demande-d-abord')
+  expect(m.types.get('equipe-ia:cm').prompt).toContain('demande-d-abord')
   expect(refus[0]).toContain('Publication')
 
   m.surSpawn = async (id) => {

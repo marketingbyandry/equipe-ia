@@ -11,7 +11,7 @@ import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { PANNEAU, autoActif, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
-import { SPEC_OUTIL, enregistrerCommande, interrompreAppels, rendreAppel } from './commande'
+import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, rendreAppel } from './commande'
 import { enregistrerPanneau } from './panneau'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -78,6 +78,7 @@ export const register: Register = (on, options) => {
       proc.projet = nomProjet(e.cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
       await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
       await $.tool.register(SPEC_OUTIL)
+      await enregistrerEquipe($)
       await rejouer($)
       await restaurer($)
     } catch (err) {
