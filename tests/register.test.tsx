@@ -351,3 +351,14 @@ for (const cle of ['titulaires', 'autoSession'] as const) {
     expect(Object.keys(m.store.get(cle) as object).sort()).toEqual(['autre', 's1'])
   })
 }
+
+test('Veilleur : écriture, Notion et délégation à un employé refusées ; lecture et Explore permis', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@veilleur surveille')
+  expect((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y' })).deny).toContain('Lecture seule')
+  expect((await $.tool.call({ tool: 'mcp__notion__notion-update-page' })).deny).toContain('Lecture seule')
+  expect((await $.tool.call({ tool: 'Agent', subagent_type: 'dev-builder', description: 'Corriger', prompt: 'x' })).deny).toContain('Lecture seule')
+  expect((await $.tool.call({ tool: 'Agent', subagent_type: 'Explore', description: 'Chercher', prompt: 'x' })).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x' })).deny).toBeUndefined()
+})

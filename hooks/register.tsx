@@ -187,7 +187,7 @@ export const register: Register = (on, options) => {
             autorisee = v
             return false
           })
-        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined })
+        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined })
         if (d.refuser !== undefined) return { deny: d.refuser }
         if (d.avertir !== undefined) $.ui.toast(d.avertir)
         if (e.tool === 'Bash') {
