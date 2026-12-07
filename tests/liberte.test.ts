@@ -204,3 +204,10 @@ test('envoi : reply et respond (Intercom, Zoho), schedule_campaign ; manage_camp
   for (const o of ['mcp__plugin_product-management_intercom__reply_to_conversation', 'mcp__plugin_small-business_zoho-desk__respond_ticket', 'mcp__plugin_marketing_klaviyo__schedule_campaign', 'mcp__plugin_marketing_klaviyo__send_campaign']) expect(estEnvoi(o)).toBe(true)
   for (const o of ['mcp__claude_ai_HubSpot__manage_campaign_objects', 'mcp__plugin_marketing_klaviyo__get_campaign', 'mcp__plugin_marketing_klaviyo__create_campaign']) expect(estEnvoi(o)).toBe(false)
 })
+
+test('accord nié : « ok publie pas » et « ok envoie pas » ne valent pas accord', () => {
+  for (const m of ['ok publie pas', 'Ok, publie pas !', 'ok publie plus', 'ok publie jamais']) expect(estAccordPublication(m)).toBe(false)
+  for (const m of ['ok envoie pas', 'ok envoie jamais']) expect(estAccordEnvoi(m)).toBe(false)
+  expect(estAccordPublication('ok publie le post')).toBe(true)
+  expect(estAccordEnvoi('ok envoie la réponse')).toBe(true)
+})

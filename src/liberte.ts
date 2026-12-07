@@ -99,7 +99,7 @@ export function ajouterTrailer(commande: string, nom: string): string | null {
 }
 
 // « ok publie » en tête seulement : citée ou au milieu d'une phrase, l'expression n'accorde rien.
-export const estAccordPublication = (message: string): boolean => /^\s*ok\s+publie\b/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))
+export const estAccordPublication = (message: string): boolean => /^\s*ok\s+publie\b(?!\s+(pas|plus|jamais)\b)/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))
 
 // « ok envoie » en tête seulement, comme « ok publie » ; l'un n'accorde pas l'autre.
-export const estAccordEnvoi = (message: string): boolean => /^\s*ok\s+envoie\b/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))
+export const estAccordEnvoi = (message: string): boolean => /^\s*ok\s+envoie\b(?!\s+(pas|plus|jamais)\b)/.test(normaliser(message).replace(/[^\p{L}\p{N}\s]/gu, ' '))
