@@ -199,3 +199,8 @@ test('lecture seule : le refus ne nomme aucun employé (vaut aussi pour l Analys
   expect(d.refuser).toContain('Lecture seule')
   expect(d.refuser).not.toContain('Veilleur')
 })
+
+test('envoi : reply et respond (Intercom, Zoho), schedule_campaign ; manage_campaign_objects reste une écriture CRM', () => {
+  for (const o of ['mcp__plugin_product-management_intercom__reply_to_conversation', 'mcp__plugin_small-business_zoho-desk__respond_ticket', 'mcp__plugin_marketing_klaviyo__schedule_campaign', 'mcp__plugin_marketing_klaviyo__send_campaign']) expect(estEnvoi(o)).toBe(true)
+  for (const o of ['mcp__claude_ai_HubSpot__manage_campaign_objects', 'mcp__plugin_marketing_klaviyo__get_campaign', 'mcp__plugin_marketing_klaviyo__create_campaign']) expect(estEnvoi(o)).toBe(false)
+})

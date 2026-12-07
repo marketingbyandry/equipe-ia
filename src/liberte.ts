@@ -65,12 +65,12 @@ export const estDepense = (outil: string): boolean => DEPENSE_SERVEURS.some((p) 
 export const REFUS_ENVOI = 'Envoi à valider : clique « Autoriser un envoi » dans /equipe ou réponds en commençant par « ok envoie »'
 export const REFUS_ENVOI_SOUS_AGENT = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
 
-// Envoi : mail (le brouillon `create_draft` reste permis), e-mailing HubSpot, puis tout outil MCP qui envoie un sondage ou une campagne (hors lecture).
+// Envoi : mail (le brouillon `create_draft` reste permis), e-mailing HubSpot, puis tout outil MCP qui envoie ou programme (send, survey, reply, respond, schedule_campaign ; hors lecture) : `manage_campaign_objects` reste une écriture de CRM, pas un envoi.
 const ENVOI = ['mcp__claude_ai_Gmail__send_message', 'mcp__claude_ai_Gmail__reply', 'mcp__claude_ai_Gmail__forward', 'mcp__claude_ai_HubSpot__manage_marketing_email']
 export const estEnvoi = (outil: string): boolean => {
   if (ENVOI.some((x) => x.toLowerCase() === outil.toLowerCase())) return true
   const nom = (outil.split('__').pop() ?? '').toLowerCase()
-  return outil.startsWith('mcp__') && /send|survey|campaign/.test(nom) && !/(^|[_-])(get|list|read|view)[_-]|search/.test(nom)
+  return outil.startsWith('mcp__') && /send|survey|reply|respond|schedule_campaign/.test(nom) && !/(^|[_-])(get|list|read|view)[_-]|search/.test(nom)
 }
 
 export const REFUS_AGENT_SOUS_AGENT = 'Un seul niveau : un employé appelé ne lance pas de sous-agent (outil Agent refusé).'
