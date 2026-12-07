@@ -56,7 +56,12 @@ test('un type d agent par employé, enregistré au démarrage : section de réve
   m.outilsListe = ['Read', 'mcp__scrapling__fetch', 'mcp__buffer__create_post', 'mcp__equipe-ia__demander_a', 'mcp__plugin_claude-mem_mcp-search__search']
   m.disque[note('Veilleur')] = fiche(EMPLOYES.find((e) => e.cle === 'veilleur')!).replace('outils: [outil-veilleur]', 'outils: ["mcp__scrapling__*"]')
   await demarrer($)
-  expect([...m.types.keys()]).toEqual(EMPLOYES.map((e) => 'equipe-ia:' + e.cle))
+  // Une variante par plancher de liberté (celle de l'appelant) : l'invite est juste dès le premier appel, `agent.register` n'agissant qu'au tour suivant.
+  expect(m.types.size).toBe(EMPLOYES.length * 3)
+  expect(m.types.has('equipe-ia:builder')).toBe(true)
+  expect(m.types.get('equipe-ia:builder-lecture-seule').prompt).toContain('Liberté : lecture-seule')
+  expect(m.types.get('equipe-ia:builder-demande-d-abord').prompt).toContain('Liberté : demande-d-abord')
+  expect(m.types.get('equipe-ia:builder').prompt).toContain('Liberté : autonome')
   const t = m.types.get('equipe-ia:veilleur')
   expect(t.prompt).toContain('tu es Veilleur')
   expect(t.prompt).toContain('Liberté : lecture-seule')
@@ -349,7 +354,8 @@ test('délégation : le sous-agent reçoit la liberté la plus stricte entre l�
   })
   // Builder est autonome : sans plancher, le Veilleur contournerait sa lecture seule en lui déléguant.
   await demanderA($, { employe: 'builder', demande: 'écris le fichier' })
-  expect(m.types.get('equipe-ia:builder').prompt).toContain('Liberté : lecture-seule')
+  expect(m.spawns[0].subagent_type).toBe('equipe-ia:builder-lecture-seule')
+  expect(m.types.get('equipe-ia:builder-lecture-seule').prompt).toContain('Liberté : lecture-seule')
   expect(v[0]).toContain('Lecture seule')
   expect(v[1]).toBeUndefined()
 })

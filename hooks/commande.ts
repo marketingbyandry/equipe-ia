@@ -41,20 +41,27 @@ export const SPEC_OUTIL = {
 type Suivi = { cle: string; demandeur: string; courte: string; ligne: string; description: string; minuteur: { cancel: () => void }; detache: boolean }
 const suivis = new Map<string, Suivi>()
 
-// Type d'agent `equipe-ia:<cle>` : section de réveil lue maintenant, outils MCP listés maintenant (un serveur connecté depuis le démarrage y entre) ; rend son nom complet.
+// Type d'agent `equipe-ia:<cle>` (`<cle>-<plancher>` quand l'appelant est plus strict) : section de réveil lue maintenant, outils MCP listés maintenant (un serveur connecté depuis le démarrage y entre) ; rend son nom complet.
 // `plancher` : liberté de l'appelant, que l'appelé ne dépasse pas (la même règle que la garde de tool.call).
-export async function enregistrerEmploye($: Dollar, cle: string, plancher: Liberte = 'autonome'): Promise<string> {
+export async function enregistrerEmploye($: Dollar, cle: string, planchers: Liberte[] = ['autonome']): Promise<string[]> {
   const e = employe(cle)!
   const f = await lireFiche(fsDe($), proc.vault, cle)
-  const section = construireSection({ ...f, liberte: plusStricte(plusStricte(e.liberte, f.liberte), plancher) })
   const noms = (await $.tool.list()).map((t) => t.name)
-  const r = await $.agent.register({ name: cle, description: `${e.nom} : ${e.mission}`, prompt: promptSysteme(section), tools: outilsAppele([...f.outils, ...empruntsValides(f.emprunts).valides], noms), omitClaudeMd: true })
-  return r.agent
+  const tools = outilsAppele([...f.outils, ...empruntsValides(f.emprunts).valides], noms)
+  const types: string[] = []
+  for (const plancher of planchers) {
+    const section = construireSection({ ...f, liberte: plusStricte(plusStricte(e.liberte, f.liberte), plancher) })
+    const r = await $.agent.register({ name: plancher === 'autonome' ? cle : `${cle}-${plancher}`, description: `${e.nom} : ${e.mission}`, prompt: promptSysteme(section), tools, omitClaudeMd: true })
+    types.push(r.agent)
+  }
+  return types
 }
+
+const PLANCHERS: Liberte[] = ['autonome', 'demande-d-abord', 'lecture-seule']
 
 // Au démarrage, au mieux : demander_a réenregistre de toute façon le type qu'il lance.
 export async function enregistrerEquipe($: Dollar): Promise<void> {
-  for (const e of EMPLOYES) await enregistrerEmploye($, e.cle).catch((err) => $.ui.log(`equipe-ia: agent.register ${e.cle} ${String(err)}`, { to: 'debug' }))
+  for (const e of EMPLOYES) await enregistrerEmploye($, e.cle, PLANCHERS).catch((err) => $.ui.log(`equipe-ia: agent.register ${e.cle} ${String(err)}`, { to: 'debug' }))
 }
 
 export const estSuivi = (agentId: string): boolean => suivis.has(agentId)
@@ -124,7 +131,7 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       const plancher = ((await read($, libertePosee)) ?? employe(demandeur)?.liberte ?? 'autonome') as Liberte
       let id: string | undefined
       try {
-        const type = await enregistrerEmploye($, cle, plancher)
+        const [type] = await enregistrerEmploye($, cle, [plancher])
         proc.appeles.set(description, { cle, plancher })
         const lance = await $.agent.spawn({ prompt: promptAppele({ demandeur: nomDemandeur, demande, contexte }), description, subagentType: type })
         // Repli sur la liste des agents si le moteur ne rend pas l'id (le moteur d'essai ne le rend pas).
