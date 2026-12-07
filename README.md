@@ -1,6 +1,6 @@
 # equipe-ia
 
-Mod Claude Code « Équipe » : un panneau latéral qui liste les 10 employés IA spécialisés d'Antoine (Chef d'orchestre, Conseiller, Marketeur, Relecteur, Builder, Créateur, Plume, Community manager, Veilleur, Maintenance) avec leurs outils. Dans n'importe quelle session, un clic ou `@nom` « réveille » un employé : sa fiche, ses règles et ses 5 dernières interventions sont réinjectées, et le travail lui est attribué durablement dans son journal Obsidian.
+Mod Claude Code « Équipe » : un panneau latéral qui liste les 13 employés IA spécialisés d'Antoine (Chef d'orchestre, Conseiller, Marketeur, Relecteur, Builder, Créateur, Plume, Community manager, Veilleur, Maintenance, Enquêteur, Analyste, Service client) avec leurs outils. Dans n'importe quelle session, un clic ou `@nom` « réveille » un employé : sa fiche, ses règles et ses 5 dernières interventions sont réinjectées, et le travail lui est attribué durablement dans son journal Obsidian.
 
 Les notes `Agents HQ/Équipe/<Employé>.md` du vault sont la seule source de vérité. Le mod n'appelle aucun modèle.
 
@@ -13,7 +13,7 @@ Les notes `Agents HQ/Équipe/<Employé>.md` du vault sont la seule source de vé
 
 Test local : `claude --plugin-dir <dossier du dépôt>`. Option `vault` (défaut `~/Documents/Obsidian Vault`).
 
-Première fois : `npx tsx scripts/creer-fiches.ts` crée les 10 notes depuis `Agents HQ/Projets/Équipe IA — attribution des outils.md` (`--dry` pour simuler, jamais d'écrasement d'une note existante).
+Première fois : `npx tsx scripts/creer-fiches.ts` crée les 13 notes depuis `Agents HQ/Projets/Équipe IA — attribution des outils v2 2026-12-07.md` (`--dry` pour simuler, jamais d'écrasement d'une note existante). `--maj` remplace en plus, dans les notes existantes, les seules lignes `outils:` et `agents:` du frontmatter (écriture conditionnelle ; le journal n'est jamais touché). Les compléments validés (skills `ig-*`, `x-*`, `firecrawl-*`, `customer-support:*`, `launch`, `pricing`…) sont dans `COMPLEMENTS` de `src/creer-fiches.ts` ; un motif sans skill installé est sans effet.
 
 ## Usage
 
@@ -22,7 +22,7 @@ Première fois : `npx tsx scripts/creer-fiches.ts` crée les 10 notes depuis `Ag
 - Le mod propose un employé (bande au-dessus de la saisie) quand un message contient au moins 2 de ses mots-clés ; il ne change jamais de titulaire sans clic ou `@nom`.
 - Le titulaire apparaît dans la barre d'état (`◆ Nom`). Les commits simples reçoivent `--trailer "Employé: <nom>"`.
 - Journal automatique : une ligne datée à la fin de la session, au changement de titulaire (avec « passation → »), et à chaque délégation à un sous-agent.
-- Community manager : toute publication est refusée tant que tu n'as pas cliqué « Autoriser une publication » ou écrit « ok publie » (un seul appel). Veilleur : lecture seule. Maintenance : avertissement avant une commande destructrice.
+- Enquêteur et Service client (demande-d-abord), Analyste (lecture seule) ont leur ligne dans la table des libertés. Community manager : toute publication est refusée tant que tu n'as pas cliqué « Autoriser une publication » ou écrit « ok publie » (un seul appel). Veilleur : lecture seule. Maintenance : avertissement avant une commande destructrice.
 
 ## Mode Auto
 
@@ -37,9 +37,19 @@ Secours (avec un titulaire seulement) : si Haiku échoue (réponse invalide, cl�
 
 Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · raison · @ancien pour revenir ».
 
+## Filtrage et sous-agents dédiés (0.5.0)
+
+Pour réduire les tokens, la session principale ne montre au modèle que le socle commun et la boîte du titulaire (note d'attribution v2 : un outil, un propriétaire).
+
+- Interrupteur « Filtrage : oui/non » dans `/equipe` (défaut : non, retenu dans le store). Quand il est oui, au premier réveil de la session le mod calcule socle ∪ (`outils` et `agents` de la fiche) et l'applique par `tool.offer` (outils MCP seulement, les outils natifs sont toujours offerts), `agent.offer` et la réécriture de l'attachement `skill_listing`.
+- La liste est figée : changer de titulaire ou d'interrupteur ne la modifie pas (le cache du prompt reste intact) ; elle est recalculée à la compaction (`session.compact`) et à la reprise d'une session. Un premier réveil après la première requête n'agit qu'à la compaction suivante (aucun `breakPromptCache`).
+- Motifs : `nom`, `prefix:*`, `mcp__x__*` ; un nom sans `:` vaut aussi `<plugin>:<nom>`. Un libellé de connecteur (Fireflies, Zoho Desk, Slack…) désigne le serveur du même nom ; les libellés plus longs sont dans la table `LIBELLES` de `src/filtrage.ts` (Gmail en lecture, HubSpot CRM, Notion pages…). Un libellé inconnu n'ouvre rien : à ajouter dans la table. Le type `general-purpose` reste offert (socle).
+- Chaque employé a un type d'agent `equipe-ia:<clé>` (section de réveil + consignes, outils natifs + MCP de sa boîte, sans CLAUDE.md), caché du modèle. `demander_a` le réenregistre (fiche et outils à jour) puis le lance, au lieu de `general-purpose`.
+- Mesure : `npx tsx scripts/mesurer-tokens.ts` donne la médiane des tokens du premier appel (input + cache_creation + cache_read) par type d'agent, lue dans `~/.claude/projects/*/*/subagents/`. Référence au 07/12/2026 : `general-purpose` 61 553 (216 sous-agents), `dev-builder` 9 606, `quality-reviewer` 9 360 (types dédiés avec leur propre invite).
+
 ## Commande interne
 
-L'employé en place peut demander un rendu à un autre employé avec l'outil `demander_a(employe, demande, contexte?)` (par exemple le Builder demande la palette et le logo au Créateur). L'appelé travaille dans un sous-agent qui porte sa section de réveil (fiche, règles, outils, agents préférés) plus la demande ; son rendu revient comme résultat de l'outil s'il est prêt en 5 secondes (limite de temps d'un hook d'outil) ; sinon l'outil le dit et le rendu arrive ensuite dans le fil, par la notification du sous-agent, et la ligne de journal s'écrit alors. L'employé en place ne change pas.
+L'employé en place peut demander un rendu à un autre employé avec l'outil `demander_a(employe, demande, contexte?)` (par exemple le Builder demande la palette et le logo au Créateur). L'appelé travaille dans un sous-agent de type `equipe-ia:<clé>` dont l'invite système porte sa section de réveil (fiche, règles, outils, agents préférés), la demande étant le premier message ; son rendu revient comme résultat de l'outil s'il est prêt en 5 secondes (limite de temps d'un hook d'outil) ; sinon l'outil le dit et le rendu arrive ensuite dans le fil, par la notification du sous-agent, et la ligne de journal s'écrit alors. L'employé en place ne change pas.
 
 - Toast au départ : « ↪ Demandeur demande à Appelé : demande ». Pendant le travail, `/equipe` affiche « en cours : Appelé → pour Demandeur ».
 - Journal de l'appelé : « date · projet · rendu pour Demandeur : demande · livrables », et son compteur d'interventions augmente.

@@ -26,7 +26,7 @@ export const SPEC_OUTIL = {
   inputSchema: {
     type: 'object',
     properties: {
-      employe: { type: 'string', description: "Clé de l'employé appelé (chef, conseiller, marketeur, relecteur, builder, createur, plume, cm, veilleur, maintenance)" },
+      employe: { type: 'string', description: "Clé de l'employé appelé (chef, conseiller, marketeur, relecteur, builder, createur, plume, cm, veilleur, maintenance, enqueteur, analyste, service-client)" },
       demande: { type: 'string', description: 'Le rendu attendu, précis' },
       contexte: { type: 'string', description: 'Ce que l\'employé appelé doit savoir (optionnel)' },
     },
