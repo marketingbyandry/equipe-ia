@@ -40,7 +40,7 @@ const serveur = (outil: string) => slug((outil.split('__')[1] ?? '').replace(/^c
 
 export const boite = (outils: readonly string[], agents: readonly string[], emprunts: readonly string[] = []): Boite => ({ outils: [...SOCLE.outils, ...outils, ...emprunts], agents: [...SOCLE.agents, ...agents] })
 
-// Un emprunt (outil d'un autre employé, utilisé sans demander_a) n'est admis qu'en lecture : un motif d'écriture, de publication, de dépense, un `*` seul en queue (il couvrirait de l'écriture) ou un libellé de connecteur est ignoré.
+// Un emprunt (outil d'un autre employé, utilisé sans demander_a) n'est admis qu'en lecture : un motif d'écriture, de publication, de dépense, un `*` qui ne suit pas un préfixe de lecture, un libellé de connecteur ou un skill (il agirait avec la liberté de l'emprunteur) est ignoré : seuls les outils MCP de lecture s'empruntent.
 export function empruntsValides(emprunts: readonly string[]): { valides: string[]; ignores: string[] } {
   const valides: string[] = []
   const ignores: string[] = []
@@ -48,7 +48,7 @@ export function empruntsValides(emprunts: readonly string[]): { valides: string[
     const queue = e.split('__').slice(2).join('__').toLowerCase()
     // Une étoile n'est admise qu'en fin de nom, après un préfixe de lecture complet (`get_*`, `list_pages*`).
     const etoileSure = !queue.includes('*') || /^(get|list|read|view|search)_[^*]*\*?$/.test(queue)
-    const lecture = e.startsWith('mcp__') ? queue !== '' && etoileSure && !MCP_ECRITURE.test(queue) && !estEnvoi(e.toLowerCase()) && !estPublication(e) && !estDepense(e) : /^[a-z0-9][a-z0-9:_*-]*$/.test(e)
+    const lecture = e.startsWith('mcp__') ? queue !== '' && etoileSure && !MCP_ECRITURE.test(queue) && !estEnvoi(e.toLowerCase()) && !estPublication(e) && !estDepense(e) : false
     ;(lecture ? valides : ignores).push(e)
   }
   return { valides, ignores }

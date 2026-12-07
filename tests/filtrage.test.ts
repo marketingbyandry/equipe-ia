@@ -65,8 +65,8 @@ test('libellés de la table : Mailchimp, Apollo, Monday, Intercom en lecture', (
 })
 
 test('emprunts : la lecture passe, l écriture, l envoi, la publication et la dépense sont ignorés', () => {
-  const ok = ['mcp__claude_ai_Figma__get_*', 'mcp__claude_ai_Figma__get_screenshot', 'mcp__analytics-mcp__run_report', 'mcp__claude_ai_ElevenLabs__get_*', 'superpowers:code-review']
-  const mal = ['mcp__claude_ai_Posthog__exec', 'mcp__x__create_page', 'mcp__x__update_file', 'mcp__x__delete_*', 'mcp__claude_ai_Gmail__send_message', 'mcp__buffer__publish_post', 'mcp__x__graphql', 'mcp__x__run_sql', 'mcp__x__manage_crm_objects', 'mcp__x__edit_post', 'mcp__x__write_file', 'mcp__x__remove_tag', 'mcp__x__move_item', 'mcp__x__generate_image', 'mcp__x__submit_form', 'mcp__claude_ai_ElevenLabs__*', 'mcp__claude_ai_Arcads__arcads_publish_tiktok', 'mcp__claude_ai_Raylight__apply_edits', 'mcp__x__*', 'Gmail']
+  const ok = ['mcp__claude_ai_Figma__get_*', 'mcp__claude_ai_Figma__get_screenshot', 'mcp__analytics-mcp__run_report', 'mcp__claude_ai_ElevenLabs__get_*', 'mcp__x__search_pages']
+  const mal = ['mcp__claude_ai_Posthog__exec', 'mcp__x__create_page', 'mcp__x__update_file', 'mcp__x__delete_*', 'mcp__claude_ai_Gmail__send_message', 'mcp__buffer__publish_post', 'mcp__x__graphql', 'mcp__x__run_sql', 'mcp__x__manage_crm_objects', 'mcp__x__edit_post', 'mcp__x__write_file', 'mcp__x__remove_tag', 'mcp__x__move_item', 'mcp__x__generate_image', 'mcp__x__submit_form', 'mcp__claude_ai_ElevenLabs__*', 'mcp__claude_ai_Arcads__arcads_publish_tiktok', 'mcp__claude_ai_Raylight__apply_edits', 'mcp__x__*', 'Gmail', 'vercel:deploy', 'ig-*', 'superpowers:code-review']
   expect(empruntsValides([...ok, ...mal])).toEqual({ valides: ok, ignores: mal })
 })
 

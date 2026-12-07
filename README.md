@@ -50,10 +50,10 @@ Pour réduire les tokens, la session principale ne montre au modèle que le socl
 
 ## Partager un outil entre employés
 
-Propriété de fiche `emprunts: [...]` (noms exacts ou motifs `mcp__x__get_*`) : outils d'autres employés que l'employé utilise directement, sans `demander_a`.
+Propriété de fiche `emprunts: [...]` (noms exacts ou motifs `mcp__x__get_*`) : outils MCP d'autres employés que l'employé utilise directement, sans `demander_a`. Seuls les outils MCP se prêtent ; un skill (`vercel:deploy`, `ig-*`) ou un agent s'obtient par `demander_a`.
 
 - Filtrage désactivé : l'emprunt est libre, tout reste offert.
-- Filtrage activé : la liste devient socle ∪ boîte ∪ emprunts valides, et le sous-agent `equipe-ia:<clé>` les reçoit aussi dans ses outils. Seule la lecture est admise : un motif d'écriture (`graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec`), une publication, un outil non lecture d'ElevenLabs, Arcads ou Raylight, un `*` seul en queue ou un libellé de connecteur est ignoré, avec un avertissement « Emprunts ignorés » dans le panneau. Ainsi `mcp__claude_ai_Posthog__exec`, outil fourre-tout, ne s'emprunte pas : il reste à l'Analyste, via `demander_a`.
+- Filtrage activé : la liste devient socle ∪ boîte ∪ emprunts valides, et le sous-agent `equipe-ia:<clé>` les reçoit aussi dans ses outils. Seule la lecture est admise : un motif d'écriture (`graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec`), une publication, un outil non lecture d'ElevenLabs, Arcads ou Raylight, un `*` qui ne suit pas un préfixe de lecture complet (`get_`, `list_`, `read_`, `view_`, `search_`), un libellé de connecteur ou un skill est ignoré (la casse ne contourne rien : les noms MCP y sont sensibles), avec un avertissement « Emprunts ignorés » dans le panneau. Ainsi `mcp__claude_ai_Posthog__exec`, outil fourre-tout, ne s'emprunte pas : il reste à l'Analyste, via `demander_a`.
 - Emprunts par défaut (`--maj` les ajoute seulement si la ligne manque, sans toucher à un réglage existant) : Builder `mcp__claude_ai_Figma__get_*`, Relecteur `…Figma__get_screenshot`, Marketeur et Conseiller `mcp__analytics-mcp__run_report`, Community manager `…Google_Drive__read_file_content`.
 
 ## Commande interne
