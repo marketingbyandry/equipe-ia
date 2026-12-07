@@ -47,6 +47,14 @@ Pour réduire les tokens, la session principale ne montre au modèle que le socl
 - Chaque employé a un type d'agent `equipe-ia:<clé>` (section de réveil + consignes, outils natifs + MCP de sa boîte, sans CLAUDE.md), caché du modèle. `demander_a` le réenregistre (fiche et outils à jour) puis le lance, au lieu de `general-purpose`.
 - Mesure : `npx tsx scripts/mesurer-tokens.ts` donne la médiane des tokens du premier appel (input + cache_creation + cache_read) par type d'agent, lue dans `~/.claude/projects/*/*/subagents/`. Référence au 07/12/2026 : `general-purpose` 61 553 (216 sous-agents), `dev-builder` 9 606, `quality-reviewer` 9 360 (types dédiés avec leur propre invite).
 
+## Partager un outil entre employés
+
+Propriété de fiche `emprunts: [...]` (noms exacts ou motifs `mcp__x__get_*`) : outils d'autres employés que l'employé utilise directement, sans `demander_a`.
+
+- Filtrage désactivé : l'emprunt est libre, tout reste offert.
+- Filtrage activé : la liste devient socle ∪ boîte ∪ emprunts valides, et le sous-agent `equipe-ia:<clé>` les reçoit aussi dans ses outils. Seule la lecture est admise : un motif d'écriture (`graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec`), une publication, un outil non lecture d'ElevenLabs, Arcads ou Raylight, un `*` seul en queue ou un libellé de connecteur est ignoré, avec un avertissement « Emprunts ignorés » dans le panneau. Ainsi `mcp__claude_ai_Posthog__exec`, outil fourre-tout, ne s'emprunte pas : il reste à l'Analyste, via `demander_a`.
+- Emprunts par défaut (`--maj` les ajoute seulement si la ligne manque, sans toucher à un réglage existant) : Builder `mcp__claude_ai_Figma__get_*`, Relecteur `…Figma__get_screenshot`, Marketeur et Conseiller `mcp__analytics-mcp__run_report`, Community manager `…Google_Drive__read_file_content`.
+
 ## Commande interne
 
 L'employé en place peut demander un rendu à un autre employé avec l'outil `demander_a(employe, demande, contexte?)` (par exemple le Builder demande la palette et le logo au Créateur). L'appelé travaille dans un sous-agent de type `equipe-ia:<clé>` dont l'invite système porte sa section de réveil (fiche, règles, outils, agents préférés), la demande étant le premier message ; son rendu revient comme résultat de l'outil s'il est prêt en 5 secondes (limite de temps d'un hook d'outil) ; sinon l'outil le dit et le rendu arrive ensuite dans le fil, par la notification du sous-agent, et la ligne de journal s'écrit alors. L'employé en place ne change pas.

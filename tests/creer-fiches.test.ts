@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { EMPLOYES } from '../src/equipe'
-import { creerFiches, extraireAttribution, avecComplements, majOutilsAgents, remplacerOutilsAgents } from '../src/creer-fiches'
+import { creerFiches, extraireAttribution, avecComplements, EMPRUNTS_PAR_DEFAUT, majOutilsAgents, remplacerOutilsAgents } from '../src/creer-fiches'
+import { empruntsValides } from '../src/filtrage'
 import { parseFiche } from '../src/fiche'
 import { cheminFiche } from '../src/vault'
 import type { Fs } from '../src/vault'
@@ -142,4 +143,26 @@ test('extraireAttribution : le point final d une phrase n entre pas dans le nom'
 
 test('extraireAttribution : une phrase qui suit la liste (« . En option : X ») est écartée', () => {
   expect(extraireAttribution('### Builder\n- Skills : `run`, `small-business:build-connector`. En option : Ponytail.\n').builder?.outils).toEqual(['run', 'small-business:build-connector'])
+})
+
+test('emprunts par défaut : 3 à 6 au total, tous valides (lecture)', () => {
+  const tous = Object.values(EMPRUNTS_PAR_DEFAUT).flat()
+  expect(tous.length).toBeGreaterThanOrEqual(3)
+  expect(tous.length).toBeLessThanOrEqual(6)
+  expect(empruntsValides(tous).ignores).toEqual([])
+})
+
+test('--maj : la ligne emprunts est ajoutée après agents seulement si elle manque, jamais remplacée', () => {
+  const sans = remplacerOutilsAgents(FICHE, { outils: ['a'], agents: ['X'] }, ['mcp__x__get_*'])!
+  expect(sans).toContain('agents: [X]\nemprunts: ["mcp__x__get_*"]\ninterventions: 4')
+  const avec = FICHE.replace('agents: [ancien]', 'agents: [ancien]\nemprunts: [a_moi]')
+  expect(remplacerOutilsAgents(avec, { outils: ['a'], agents: ['X'] }, ['mcp__x__get_*'])).toContain('emprunts: [a_moi]\ninterventions')
+  expect(remplacerOutilsAgents(FICHE, { outils: ['a'], agents: ['X'] })).not.toContain('emprunts')
+})
+
+test('fiche créée : ligne emprunts (défauts du Builder)', async () => {
+  const d: Record<string, string> = {}
+  await creerFiches(fsMemoire(d), V, ATTRIBUTION)
+  expect(parseFiche(d[cheminFiche(V, 'Builder')]!, {}).emprunts).toEqual(EMPRUNTS_PAR_DEFAUT.builder)
+  expect(parseFiche(d[cheminFiche(V, 'Plume')]!, {}).emprunts).toEqual([])
 })

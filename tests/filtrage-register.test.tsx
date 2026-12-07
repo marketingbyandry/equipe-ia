@@ -16,9 +16,9 @@ const offre = async ($: any, tool: string, agentId?: string) => (await $.tool.of
 const agentOffert = async ($: any, agent: string) => (await $.agent.offer({ agent, description: '', source: 'built-in', provider: PROVIDER })).isOffered
 const skills = async ($: any) => (await $.prompt.attachment({ type: 'skill_listing', text: LISTE, origin: { kind: 'engine' } })).text
 
-const avecOutils = (m: any, cle: string, outils: string, agents = '[]') => {
+const avecOutils = (m: any, cle: string, outils: string, agents = '[]', emprunts = '[]') => {
   const e = EMPLOYES.find((x) => x.cle === cle)!
-  m.disque[note(e.nom)] = fiche(e).replace(`outils: [outil-${cle}]`, `outils: [${outils}]\nagents: ${agents}`)
+  m.disque[note(e.nom)] = fiche(e).replace(`outils: [outil-${cle}]`, `outils: [${outils}]\nagents: ${agents}\nemprunts: ${emprunts}`)
 }
 
 async function demarrerFiltre($: any, on: any, filtrage = true) {
@@ -104,4 +104,31 @@ test('interrupteur : défaut non, affiché dans le panneau', async ($, on) => {
   const ui = await $.ui.mount(PANE)
   expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non')
   await ui.unmount()
+})
+
+test('emprunts : offerts en lecture avec le filtrage, l écriture est ignorée et signalée dans le panneau', async ($, on) => {
+  const m = brancher(on)
+  m.store.set('filtrage', true)
+  m.outilsListe = ['mcp__claude_ai_Figma__get_design_context', 'mcp__claude_ai_Figma__use_figma_update', 'mcp__claude_ai_Posthog__exec']
+  avecOutils(m, 'builder', '"vercel:*"', '[]', '["mcp__claude_ai_Figma__get_*", "mcp__claude_ai_Posthog__exec", "mcp__claude_ai_Figma__use_figma_update"]')
+  on('session.compact', () => ({ skip: 'test' }))
+  await demarrer($)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__claude_ai_Figma__get_design_context')).toBe(true)
+  expect(await offre($, 'mcp__claude_ai_Posthog__exec')).toBe(false)
+  expect(await offre($, 'mcp__claude_ai_Figma__use_figma_update')).toBe(false)
+  const ui = await $.ui.mount(PANE)
+  const textes = (await ui.findAll({ type: 'Text' })).map((t: any) => t.text as string)
+  expect(textes.some((t) => t.includes('Emprunts ignorés') && t.includes('mcp__claude_ai_Posthog__exec') && t.includes('mcp__claude_ai_Figma__use_figma_update'))).toBe(true)
+  await ui.unmount()
+})
+
+test('sous-agent : les emprunts valides entrent dans ses outils, pas les autres', async ($, on) => {
+  const m = brancher(on)
+  m.outilsListe = ['mcp__claude_ai_Figma__get_design_context', 'mcp__claude_ai_Posthog__exec']
+  avecOutils(m, 'veilleur', 'firecrawl', '[]', '["mcp__claude_ai_Figma__get_*", "mcp__claude_ai_Posthog__exec"]')
+  await demarrer($)
+  const t = m.types.get('equipe-ia:veilleur')
+  expect(t.tools).toContain('mcp__claude_ai_Figma__get_design_context')
+  expect(t.tools).not.toContain('mcp__claude_ai_Posthog__exec')
 })

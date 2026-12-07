@@ -4,7 +4,7 @@ import type { Boite, Combo } from '../types'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
-import { boite } from '../src/filtrage'
+import { boite, empruntsValides } from '../src/filtrage'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireFiche } from '../src/vault'
@@ -246,7 +246,7 @@ export async function figerFiltre($: Dollar, recalculer = false): Promise<void> 
   if (!recalculer && (await read($, filtre)) !== null) return
   const cle = await read($, titulaire)
   const f = cle !== null && (await filtrageActif($)) ? await lireFiche(fsDe($), proc.vault, cle) : null
-  const neuf = f === null ? null : boite(f.outils, f.agents)
+  const neuf = f === null ? null : boite(f.outils, f.agents, empruntsValides(f.emprunts).valides)
   if (neuf === null && (await read($, filtre)) === null) return
   await update($, filtre, () => neuf)
   await $.ui.invalidate('tool.offer')

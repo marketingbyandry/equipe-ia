@@ -4,6 +4,7 @@ import type { Combo } from '../types'
 import { anciennete, compterRestes } from '../src/affichage'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { chaine, nomDe } from '../src/reveil'
+import { empruntsValides } from '../src/filtrage'
 import { lireFiche } from '../src/vault'
 import { PANNEAU, aujourdhui, autoActif, basculerAuto, basculerFiltrage, filtrageActif, demarrerCombo, employe, fsDe, passer, proc, rafraichir, reveiller, suspendreSiRemplace } from './actions'
 import type { Dollar } from './actions'
@@ -65,6 +66,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     const ongletCourant = await read($, onglet)
     const auto = await autoActif($)
     const filtrage = await filtrageActif($)
+    const empruntsIgnores = empruntsValides(fiches[EMPLOYES.findIndex((x) => x.cle === cle)]?.emprunts ?? []).ignores
 
     const ligne = (i: number) => {
       const emp = EMPLOYES[i]!
@@ -93,6 +95,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     return (
       <Box flexDirection="column">
         <Text bold>{cle !== null ? `titulaire : ${actif?.nom ?? cle}` : c !== null ? 'À toi' : 'aucun titulaire'}</Text>
+        {empruntsIgnores.length > 0 && <Text key="emprunts-ignores">{`⚠ Emprunts ignorés (écriture, envoi ou dépense) : ${empruntsIgnores.join(', ')}`}</Text>}
         {travaux.map((t, i) => (
           <Text key={`en-cours-${i}`} dimColor>{`en cours : ${t}`}</Text>
         ))}

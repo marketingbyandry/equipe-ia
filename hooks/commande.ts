@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import { EMPLOYES } from '../src/equipe'
+import { empruntsValides } from '../src/filtrage'
 import { MAX_APPELS, REFUS_LIMITE, ligneRendu, outilsAppele, promptAppele, promptSysteme, verifierAppel } from '../src/commande'
 import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
@@ -44,7 +45,7 @@ export async function enregistrerEmploye($: Dollar, cle: string): Promise<string
   const f = await lireFiche(fsDe($), proc.vault, cle)
   const section = construireSection({ ...f, liberte: plusStricte(e.liberte, f.liberte) })
   const noms = (await $.tool.list()).map((t) => t.name)
-  const r = await $.agent.register({ name: cle, description: `${e.nom} : ${e.mission}`, prompt: promptSysteme(section), tools: outilsAppele(f.outils, noms), omitClaudeMd: true })
+  const r = await $.agent.register({ name: cle, description: `${e.nom} : ${e.mission}`, prompt: promptSysteme(section), tools: outilsAppele([...f.outils, ...empruntsValides(f.emprunts).valides], noms), omitClaudeMd: true })
   return r.agent
 }
 

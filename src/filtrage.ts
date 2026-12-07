@@ -1,5 +1,7 @@
 // Filtrage de la session principale : socle commun ∪ boîte du titulaire (note « attribution des outils v2 », règle : un outil, un propriétaire).
 // Un outil natif (nom sans `mcp__`) n'est jamais filtré ; les skills et agents du socle viennent de la même note.
+import { estDepense, estPublication } from './liberte'
+
 export interface Boite {
   outils: string[]
   agents: string[]
@@ -32,7 +34,21 @@ const slug = (s: string) => bas(s).replace(/[\s_]+/g, '-')
 // `claude_ai_Gmail` -> gmail ; `plugin_small-business_zoho-desk` -> zoho-desk.
 const serveur = (outil: string) => slug((outil.split('__')[1] ?? '').replace(/^claude_ai_/, '').replace(/^plugin_[^_]+_/, ''))
 
-export const boite = (outils: readonly string[], agents: readonly string[]): Boite => ({ outils: [...SOCLE.outils, ...outils], agents: [...SOCLE.agents, ...agents] })
+export const boite = (outils: readonly string[], agents: readonly string[], emprunts: readonly string[] = []): Boite => ({ outils: [...SOCLE.outils, ...outils, ...emprunts], agents: [...SOCLE.agents, ...agents] })
+
+const ECRITURE = /graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec/i
+
+// Un emprunt (outil d'un autre employé, utilisé sans demander_a) n'est admis qu'en lecture : un motif d'écriture, de publication, de dépense, un `*` seul en queue (il couvrirait de l'écriture) ou un libellé de connecteur est ignoré.
+export function empruntsValides(emprunts: readonly string[]): { valides: string[]; ignores: string[] } {
+  const valides: string[] = []
+  const ignores: string[] = []
+  for (const e of emprunts) {
+    const queue = e.split('__').slice(2).join('__')
+    const lecture = e.startsWith('mcp__') ? queue !== '' && !queue.startsWith('*') && !ECRITURE.test(queue) && !estPublication(e) && !estDepense(e) : /^[a-z0-9][a-z0-9:_*-]*$/.test(e)
+    ;(lecture ? valides : ignores).push(e)
+  }
+  return { valides, ignores }
+}
 
 // Un nom sans `:` ni `*` désigne aussi `<plugin>:<nom>` (la note écrit `architect` pour `everything-claude-code:architect`).
 const nomOuPlugin = (entree: string, nom: string): boolean => motif(entree, nom) || (!/[:*]/.test(entree) && bas(nom).endsWith(':' + bas(entree)))

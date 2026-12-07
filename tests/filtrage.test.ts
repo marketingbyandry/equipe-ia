@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { agentOffert, boite, filtrerListeSkills, outilOffert } from '../src/filtrage'
+import { agentOffert, boite, empruntsValides, filtrerListeSkills, outilOffert } from '../src/filtrage'
 
 const b = boite(['superpowers:*', 'firecrawl', 'mcp__scrapling__*', 'Fireflies', 'Zoho Desk', 'Gmail en lecture', 'subagent-driven-development'], ['dev-builder', 'architect', 'Plan'])
 
@@ -62,4 +62,16 @@ test('libellés de la table : Mailchimp, Apollo, Monday, Intercom en lecture', (
   expect(outilOffert('mcp__plugin_small-business_apollo-io__x', boite(['Apollo'], []))).toBe(true)
   expect(outilOffert('mcp__plugin_small-business_monday-com__x', boite(['Monday'], []))).toBe(true)
   expect(outilOffert('mcp__plugin_product-management_intercom__x', boite(['Intercom en lecture'], []))).toBe(true)
+})
+
+test('emprunts : la lecture passe, l écriture, l envoi, la publication et la dépense sont ignorés', () => {
+  const ok = ['mcp__claude_ai_Figma__get_*', 'mcp__claude_ai_Figma__get_screenshot', 'mcp__analytics-mcp__run_report', 'mcp__claude_ai_ElevenLabs__get_*', 'superpowers:code-review']
+  const mal = ['mcp__claude_ai_Posthog__exec', 'mcp__x__create_page', 'mcp__x__update_file', 'mcp__x__delete_*', 'mcp__claude_ai_Gmail__send_message', 'mcp__buffer__publish_post', 'mcp__x__graphql', 'mcp__x__run_sql', 'mcp__x__manage_crm_objects', 'mcp__x__edit_post', 'mcp__x__write_file', 'mcp__x__remove_tag', 'mcp__x__move_item', 'mcp__x__generate_image', 'mcp__x__submit_form', 'mcp__claude_ai_ElevenLabs__*', 'mcp__claude_ai_Arcads__arcads_publish_tiktok', 'mcp__claude_ai_Raylight__apply_edits', 'mcp__x__*', 'Gmail']
+  expect(empruntsValides([...ok, ...mal])).toEqual({ valides: ok, ignores: mal })
+})
+
+test('emprunts valides : offerts en plus de la boîte', () => {
+  const b = boite(['firecrawl'], [], empruntsValides(['mcp__claude_ai_Figma__get_*', 'mcp__claude_ai_Figma__use_figma_update']).valides)
+  expect(outilOffert('mcp__claude_ai_Figma__get_design_context', b)).toBe(true)
+  expect(outilOffert('mcp__claude_ai_Figma__use_figma', b)).toBe(false)
 })

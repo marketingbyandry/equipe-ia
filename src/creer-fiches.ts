@@ -59,6 +59,7 @@ liberte: ${e.liberte}
 mots_cles: ${liste(e.motsCles)}
 outils: ${liste(a?.outils ?? [])}
 agents: ${liste(a?.agents ?? [])}
+emprunts: ${liste(EMPRUNTS_PAR_DEFAUT[e.cle] ?? [])}
 interventions: 0
 derniere: ""
 ---
@@ -98,6 +99,15 @@ export function avecComplements(par: Attribution): Attribution {
   return r
 }
 
+// Emprunts proposés (lecture seule, outils d'un autre employé) : le Builder lit les maquettes Figma du Créateur, le Relecteur les compare, Marketeur et Conseiller lisent les rapports de l'Analyste, le Community manager lit les fichiers Drive de la Plume.
+export const EMPRUNTS_PAR_DEFAUT: Record<string, string[]> = {
+  builder: ['mcp__claude_ai_Figma__get_*'],
+  relecteur: ['mcp__claude_ai_Figma__get_screenshot'],
+  marketeur: ['mcp__analytics-mcp__run_report'],
+  conseiller: ['mcp__analytics-mcp__run_report'],
+  cm: ['mcp__claude_ai_Google_Drive__read_file_content'],
+}
+
 // Crée les notes manquantes ; n'écrase jamais une note existante (quelle que soit sa forme NFC/NFD).
 export async function creerFiches(fs: Fs, vault: string, attribution: string): Promise<{ crees: string[]; ignores: string[] }> {
   const par = avecComplements(extraireAttribution(attribution))
@@ -111,12 +121,14 @@ export async function creerFiches(fs: Fs, vault: string, attribution: string): P
 }
 
 // Remplace seulement les lignes `outils:` et `agents:` du frontmatter ; null si l'une manque (rien n'est inventé).
-export function remplacerOutilsAgents(md: string, a: { outils: string[]; agents: string[] }): string | null {
+// `emprunts` : ligne ajoutée après `agents:` si elle manque, jamais remplacée (c'est un réglage de la personne).
+export function remplacerOutilsAgents(md: string, a: { outils: string[]; agents: string[] }, emprunts: string[] = []): string | null {
   const fin = md.indexOf('\n---', 4)
   if (!md.startsWith('---\n') || fin === -1) return null
   const [entete, suite] = [md.slice(0, fin), md.slice(fin)]
   if (!/^outils:.*$/m.test(entete) || !/^agents:.*$/m.test(entete)) return null
-  return entete.replace(/^outils:.*$/m, () => `outils: ${liste(a.outils)}`).replace(/^agents:.*$/m, () => `agents: ${liste(a.agents)}`) + suite
+  const ajout = emprunts.length > 0 && !/^emprunts:/m.test(entete) ? `\nemprunts: ${liste(emprunts)}` : ''
+  return entete.replace(/^outils:.*$/m, () => `outils: ${liste(a.outils)}`).replace(/^agents:.*$/m, (l) => `agents: ${liste(a.agents)}${ajout}`) + suite
 }
 
 // Met à jour `outils` et `agents` des notes existantes, écriture conditionnelle (le journal s'écrit en parallèle).
@@ -127,7 +139,7 @@ export async function majOutilsAgents(fs: Fs, vault: string, attribution: string
     const note = await trouver(fs, vault, e.nom)
     const a = par[e.cle]
     if (note === null || !a) continue
-    const neuf = remplacerOutilsAgents(note.md, a)
+    const neuf = remplacerOutilsAgents(note.md, a, EMPRUNTS_PAR_DEFAUT[e.cle])
     if (neuf === null) r.echecs.push(e.nom)
     else if (neuf === note.md) r.inchanges.push(e.nom)
     else if (await fs.writeIf(note.chemin, neuf, await fs.version(note.chemin))) r.maj.push(e.nom)
