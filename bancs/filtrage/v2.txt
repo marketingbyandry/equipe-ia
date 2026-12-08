@@ -1,0 +1,1 @@
+@veilleur Veille outils : quels serveurs MCP ou intégrations existent pour piloter FL Studio (production musicale) depuis un agent IA ? Pour chacun : dépôt ou page, ce qu'il permet, état de maintenance (dernière activité), prérequis d'installation, limites. Termine par une recommandation. Sources en liens. Rends la synthèse dans ta réponse (tu es en lecture seule).
