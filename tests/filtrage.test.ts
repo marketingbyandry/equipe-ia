@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { EMPLOYES } from '../src/equipe'
-import { agentOffert, boite, empruntsValides, filtrerListeSkills, outilOffert } from '../src/filtrage'
+import { agentOffert, boite, empruntsValides, filtrerInstructionsMcp, filtrerListeSkills, outilOffert } from '../src/filtrage'
 
 const b = boite(['superpowers:*', 'firecrawl', 'mcp__scrapling__*', 'Fireflies', 'Zoho Desk', 'Gmail en lecture', 'subagent-driven-development'], ['dev-builder', 'architect', 'Plan'])
 
@@ -97,4 +97,22 @@ test('socle : quality-reviewer et les skills de débogage et de relecture toujou
 
 test('socle : quality-reviewer offert quel que soit le titulaire (une boîte par employé)', () => {
   for (const e of EMPLOYES) expect(agentOffert('quality-reviewer', boite([`outil-${e.cle}`], [`agent-${e.cle}`]))).toBe(true)
+})
+
+const INSTR = '# MCP Server Instructions\n\n## buffer\nBuffer MCP Server.\n\n## Recommended Workflow\n1. `get_account`\n\n## claude.ai Posthog\nexec couvre tout.\n\n## plugin:small-business:shopify\nShopify.\n\n## scrapling\nFetch.'
+
+test('mcp_instructions : seuls les serveurs avec un outil offert restent, les sous-titres suivent leur serveur', () => {
+  const r = filtrerInstructionsMcp(INSTR, boite(['mcp__scrapling__*', 'PostHog'], []))
+  expect(r).toBe('# MCP Server Instructions\n\n## claude.ai Posthog\nexec couvre tout.\n\n## scrapling\nFetch.')
+  expect(filtrerInstructionsMcp(INSTR, boite(['mcp__plugin_small-business_shopify__get_products'], []))).toContain('## plugin:small-business:shopify')
+})
+
+test('mcp_instructions : rien d offert -> null ; sans entête de serveur -> texte inchangé', () => {
+  expect(filtrerInstructionsMcp(INSTR, boite([], []))).toBeNull()
+  expect(filtrerInstructionsMcp('texte libre', boite([], []))).toBe('texte libre')
+})
+
+test('mcp_instructions : un titre « ## Usage » reste avec son serveur gardé', () => {
+  const t = '## scrapling\nFetch.\n\n## Usage\nA.\n\n## buffer\nB.'
+  expect(filtrerInstructionsMcp(t, boite(['mcp__scrapling__*'], []))).toBe('## scrapling\nFetch.\n\n## Usage\nA.')
 })

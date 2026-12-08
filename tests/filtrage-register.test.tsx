@@ -31,6 +31,17 @@ async function demarrerFiltre($: any, on: any, filtrage = true) {
   return m
 }
 
+const INSTR = '## scrapling\nFetch.\n\n## plugin_vercel\nVercel.\n\n## plugin:vercel:vercel\nDeploie.'
+const instructions = async ($: any, agentId?: string) => (await $.prompt.attachment({ type: 'mcp_instructions_delta', text: INSTR, origin: { kind: 'engine' }, ...(agentId ? { agentId } : {}) })).text
+
+test('instructions MCP : filtrées pour la session principale après réveil, intactes avant et pour un sous-agent', async ($, on) => {
+  await demarrerFiltre($, on)
+  expect(await instructions($)).toBe(INSTR)
+  await dire($, '@builder go')
+  expect(await instructions($)).toBe('## plugin:vercel:vercel\nDeploie.')
+  expect(await instructions($, 'sub1')).toBe(INSTR)
+})
+
 test('défaut non : rien n est filtré après le réveil', async ($, on) => {
   await demarrerFiltre($, on, false)
   await dire($, '@builder go')

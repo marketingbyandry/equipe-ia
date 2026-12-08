@@ -9,7 +9,7 @@ import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/jou
 import { ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, plusStricte } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
-import { filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
+import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
 import { PANNEAU, figerFiltre, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { REFUS_NON_IDENTIFIE } from '../src/commande'
@@ -26,6 +26,8 @@ const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, nul
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
+// Dernière section de réveil vue par le modèle : celle du premier compose (prompt système figé), puis celle jointe à un message ('' : composé sans section ; null : rien encore, ou compactage).
+const composee = atom({ plugin: 'equipe-ia', key: 'composee' } as const, null)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
 const filtre = atom({ plugin: 'equipe-ia', key: 'filtre' } as const, null as Boite | null, { shape: 'filtre-1' })
@@ -148,9 +150,14 @@ export const register: Register = (on, options) => {
       }
       let context = e.context
       if (await read($, contextePending)) {
-        // Le réveil au milieu d'une conversation doit être vu tout de suite : la section est jointe à ce message (prompt.compose la porte ensuite).
+        // Réveil au milieu d'une conversation : le prompt système déjà composé n'a pas cette section, elle est jointe à ce message (prompt.compose la porte ensuite).
+        // Premier tour (rien composé) ou section déjà composée : prompt.compose suffit, pas de doublon.
         const section = await read($, sectionFigee)
-        if (section !== null) context = [...(e.context ?? []), section]
+        const dejaCompose = await read($, composee)
+        if (section !== null && dejaCompose !== null && dejaCompose !== section) {
+          context = [...(e.context ?? []), section]
+          await update($, composee, () => section)
+        }
         await update($, contextePending, () => false)
       }
       return next({ ...e, text: texte, context })
@@ -164,6 +171,7 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     try {
       const section = await read($, sectionFigee)
+      await update($, composee, (v) => v ?? section ?? '')
       if (section !== null) return { sections: [...r.sections, { id: 'equipe-ia:reveil', text: section, scope: 'session' as const }] }
     } catch (err) {
       log($, 'prompt.compose', err)
@@ -233,6 +241,7 @@ export const register: Register = (on, options) => {
   on('session.compact', async ($, e, next) => {
     try {
       await figerSection($)
+      await update($, composee, () => null)
       await figerFiltre($, true)
     } catch (err) {
       log($, 'session.compact', err)
@@ -257,6 +266,11 @@ export const register: Register = (on, options) => {
   on('prompt.attachment', { type: 'skill_listing' }, async ($, e, next) => {
     const b = e.agentId === undefined ? await read($, filtre) : null
     return b === null ? next(e) : { text: filtrerListeSkills(e.text, b) }
+  })
+
+  on('prompt.attachment', { type: 'mcp_instructions_delta' }, async ($, e, next) => {
+    const b = e.agentId === undefined ? await read($, filtre) : null
+    return b === null ? next(e) : { text: filtrerInstructionsMcp(e.text, b) }
   })
 
   on('turn.complete', async ($, e, next) => {

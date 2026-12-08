@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { aujourdhui, brancher, demarrer, dire, fin, note } from './moteur'
+import { aujourdhui, brancher, composer, demarrer, dire, fin, note } from './moteur'
 
 const PANE = {
   plugin: 'equipe-ia',
@@ -36,6 +36,7 @@ test('auto : bascule Plume -> Builder, journal du sortant avant le réveil, toas
   m.avant = (cible) => {
     if (cible === note('Plume')) ordre.push('journal:' + m.statuts.at(-1))
   }
+  await composer($)
   const r = await dire($, BUILDER)
   expect(ordre).toEqual(['journal:◆ Plume · auto'])
   expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
