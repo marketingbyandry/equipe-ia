@@ -26,7 +26,7 @@ const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, nul
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
-// Section de réveil portée par le dernier prompt.compose ('' : composé sans section ; null : pas encore composé).
+// Dernière section de réveil vue par le modèle : celle du premier compose (prompt système figé), puis celle jointe à un message ('' : composé sans section ; null : rien encore, ou compactage).
 const composee = atom({ plugin: 'equipe-ia', key: 'composee' } as const, null)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
@@ -153,7 +153,10 @@ export const register: Register = (on, options) => {
         // Premier tour (rien composé) ou section déjà composée : prompt.compose suffit, pas de doublon.
         const section = await read($, sectionFigee)
         const dejaCompose = await read($, composee)
-        if (section !== null && dejaCompose !== null && dejaCompose !== section) context = [...(e.context ?? []), section]
+        if (section !== null && dejaCompose !== null && dejaCompose !== section) {
+          context = [...(e.context ?? []), section]
+          await update($, composee, () => section)
+        }
         await update($, contextePending, () => false)
       }
       return next({ ...e, text: texte, context })
@@ -167,7 +170,7 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     try {
       const section = await read($, sectionFigee)
-      await update($, composee, () => section ?? '')
+      await update($, composee, (v) => v ?? section ?? '')
       if (section !== null) return { sections: [...r.sections, { id: 'equipe-ia:reveil', text: section, scope: 'session' as const }] }
     } catch (err) {
       log($, 'prompt.compose', err)
@@ -237,6 +240,7 @@ export const register: Register = (on, options) => {
   on('session.compact', async ($, e, next) => {
     try {
       await figerSection($)
+      await update($, composee, () => null)
       await figerFiltre($, true)
     } catch (err) {
       log($, 'session.compact', err)

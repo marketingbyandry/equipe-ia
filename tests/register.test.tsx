@@ -448,3 +448,13 @@ test('premier tour d\'une session neuve : la section vient de prompt.compose, pa
   await dire($, '@plume écris')
   expect(m.prompts.at(-1).context.join('\n')).toContain('tu es Plume')
 })
+
+test('A -> B -> A : la section revient au contexte à chaque changement de titulaire, compactage compris', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await composer($)
+  await dire($, '@createur un')
+  await dire($, '@plume deux')
+  await dire($, '@createur trois')
+  expect(m.prompts.at(-1).context.join('\n')).toContain('tu es Créateur')
+})

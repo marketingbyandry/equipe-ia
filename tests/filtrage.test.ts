@@ -111,3 +111,8 @@ test('mcp_instructions : rien d offert -> null ; sans entête de serveur -> text
   expect(filtrerInstructionsMcp(INSTR, boite([], []))).toBeNull()
   expect(filtrerInstructionsMcp('texte libre', boite([], []))).toBe('texte libre')
 })
+
+test('mcp_instructions : un titre « ## Usage » reste avec son serveur gardé', () => {
+  const t = '## scrapling\nFetch.\n\n## Usage\nA.\n\n## buffer\nB.'
+  expect(filtrerInstructionsMcp(t, boite(['mcp__scrapling__*'], []))).toBe('## scrapling\nFetch.\n\n## Usage\nA.')
+})

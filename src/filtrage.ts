@@ -86,16 +86,16 @@ const serveurOffert = (nom: string, b: Boite): boolean => {
 }
 
 // Blocs `## serveur` des instructions MCP (les sous-titres `## Mot Mot` restent avec leur serveur) ; null si plus rien n'est offert.
-// shortcut: un sous-titre d'un seul mot serait pris pour un serveur, à revoir si une instruction en porte un.
+// shortcut: un sous-titre en minuscules sans espace (`## usage`) serait pris pour un serveur, à revoir si une instruction en porte un.
 export function filtrerInstructionsMcp(texte: string, b: Boite): string | null {
   const blocs: { nom: string | null; lignes: string[] }[] = [{ nom: null, lignes: [] }]
   for (const l of texte.split('\n')) {
-    const m = /^## (claude\.ai .+|\S+)$/.exec(l)
+    const m = /^## (claude\.ai .+|plugin:\S+|[a-z][a-z0-9_.-]*)$/.exec(l)
     if (m) blocs.push({ nom: m[1]!, lignes: [l] })
     else blocs.at(-1)!.lignes.push(l)
   }
   if (blocs.length === 1) return texte
   const gardes = blocs.filter((x) => x.nom === null || serveurOffert(x.nom, b))
   if (!gardes.some((x) => x.nom !== null)) return null
-  return gardes.flatMap((x) => x.lignes).join('\n').trimEnd()
+  return gardes.length === blocs.length ? texte : gardes.flatMap((x) => x.lignes).join('\n').trimEnd()
 }
