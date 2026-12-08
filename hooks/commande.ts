@@ -8,6 +8,7 @@ import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireAnnuaire, lireFiche } from '../src/vault'
+import type { Annuaire } from '../src/vault'
 import { aujourdhui, attendreRendu, ecrireOuFile, employe, fsDe, proc, rafraichir, tronquer } from './actions'
 import type { Dollar } from './actions'
 
@@ -43,12 +44,13 @@ const suivis = new Map<string, Suivi>()
 
 // Type d'agent `equipe-ia:<cle>` (`<cle>-<plancher>` quand l'appelant est plus strict) : section de réveil lue maintenant, outils MCP listés maintenant (un serveur connecté depuis le démarrage y entre) ; rend son nom complet.
 // `plancher` : liberté de l'appelant, que l'appelé ne dépasse pas (la même règle que la garde de tool.call).
-export async function enregistrerEmploye($: Dollar, cle: string, planchers: Liberte[] = ['autonome']): Promise<string[]> {
+// `annuaire` : lu une fois par l'appelant qui enregistre toute l'équipe ; sinon relu ici (fiches à jour pour demander_a).
+export async function enregistrerEmploye($: Dollar, cle: string, planchers: Liberte[] = ['autonome'], annuaireLu?: Annuaire): Promise<string[]> {
   const e = employe(cle)!
   const f = await lireFiche(fsDe($), proc.vault, cle)
   const noms = (await $.tool.list()).map((t) => t.name)
   const tools = outilsAppele(cle, [...f.outils, ...empruntsValides(f.emprunts).valides], noms)
-  const annuaire = await lireAnnuaire(fsDe($), proc.vault)
+  const annuaire = annuaireLu ?? (await lireAnnuaire(fsDe($), proc.vault))
   const types: string[] = []
   for (const plancher of planchers) {
     const section = construireSection({ ...f, liberte: plusStricte(plusStricte(e.liberte, f.liberte), plancher) }, undefined, annuaire)
@@ -62,7 +64,8 @@ const PLANCHERS: Liberte[] = ['autonome', 'demande-d-abord', 'lecture-seule']
 
 // Au démarrage, au mieux : demander_a réenregistre de toute façon le type qu'il lance.
 export async function enregistrerEquipe($: Dollar): Promise<void> {
-  for (const e of EMPLOYES) await enregistrerEmploye($, e.cle, PLANCHERS).catch((err) => $.ui.log(`equipe-ia: agent.register ${e.cle} ${String(err)}`, { to: 'debug' }))
+  const annuaire = await lireAnnuaire(fsDe($), proc.vault)
+  for (const e of EMPLOYES) await enregistrerEmploye($, e.cle, PLANCHERS, annuaire).catch((err) => $.ui.log(`equipe-ia: agent.register ${e.cle} ${String(err)}`, { to: 'debug' }))
 }
 
 export const estSuivi = (agentId: string): boolean => suivis.has(agentId)

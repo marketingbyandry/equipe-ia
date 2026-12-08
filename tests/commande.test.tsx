@@ -73,17 +73,17 @@ test('un type d agent par employé, enregistré au démarrage : section de réve
   expect(t.omitClaudeMd).toBe(true)
 })
 
-test('Plume : base de content-builder (Read, Write, Edit, WebSearch, WebFetch), MCP de sa boîte connectés seulement, ni socle MCP ni Bash ; Artifact s il existe', async ($, on) => {
+test('Plume : base de content-builder (Read, Write, Edit, WebSearch, WebFetch) plus ToolSearch et Skill, MCP de sa boîte connectés seulement, ni socle MCP ni Bash ; Artifact s il existe', async ($, on) => {
   const m = brancher(on)
   m.outilsListe = ['Read', 'Artifact', 'mcp__claude_ai_Google_Drive__search_files', 'mcp__claude_ai_Claude_Docs__read', 'mcp__plugin_claude-mem_mcp-search__search', 'mcp__buffer__create_post']
   m.disque[note('Plume')] = fiche(EMPLOYES.find((e) => e.cle === 'plume')!).replace('outils: [outil-plume]', 'outils: ["mcp__claude_ai_Google_Drive__*", "mcp__claude_ai_Claude_Docs__*", "mcp__notion__notion-fetch"]')
   await demarrer($)
   for (const nom of ['equipe-ia:plume', 'equipe-ia:plume-lecture-seule', 'equipe-ia:plume-demande-d-abord']) {
-    expect(m.types.get(nom).tools).toEqual(['Read', 'Write', 'Edit', 'WebSearch', 'WebFetch', 'Artifact', 'mcp__claude_ai_Google_Drive__search_files', 'mcp__claude_ai_Claude_Docs__read'])
+    expect(m.types.get(nom).tools).toEqual(['Read', 'Write', 'Edit', 'WebSearch', 'WebFetch', 'ToolSearch', 'Skill', 'Artifact', 'mcp__claude_ai_Google_Drive__search_files', 'mcp__claude_ai_Claude_Docs__read'])
   }
   m.outilsListe = ['Read']
   await demarrer($)
-  expect(m.types.get('equipe-ia:plume').tools).toEqual(['Read', 'Write', 'Edit', 'WebSearch', 'WebFetch'])
+  expect(m.types.get('equipe-ia:plume').tools).toEqual(['Read', 'Write', 'Edit', 'WebSearch', 'WebFetch', 'ToolSearch', 'Skill'])
 })
 
 test('demander_a réenregistre le type de l appelé (fiche et outils à jour) avant de le lancer', async ($, on) => {

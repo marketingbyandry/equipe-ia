@@ -56,9 +56,16 @@ export async function lireFiche(fs: Fs, vault: string, cle: string): Promise<Fic
 }
 
 // Annuaire du réveil : la clé et la spécialité de chaque employé, lues dans les 13 fiches.
-export async function lireAnnuaire(fs: Fs, vault: string): Promise<{ cle: string; specialite: string }[]> {
+// La spécialité vient d'une note éditée à la main : une ligne, 30 caractères au plus, la ligne d'annuaire reste bornée (~520 caractères).
+export const MAX_SPECIALITE = 30
+export type Annuaire = { cle: string; specialite: string }[]
+const bornerSpecialite = (s: string) => {
+  const u = s.replace(/\s+/g, ' ').trim()
+  return u.length <= MAX_SPECIALITE ? u : u.slice(0, MAX_SPECIALITE - 1).trimEnd() + '…'
+}
+export async function lireAnnuaire(fs: Fs, vault: string): Promise<Annuaire> {
   const fiches = await Promise.all(EMPLOYES.map((e) => lireFiche(fs, vault, e.cle)))
-  return fiches.map((f, i) => ({ cle: EMPLOYES[i]!.cle, specialite: f.specialite }))
+  return fiches.map((f, i) => ({ cle: EMPLOYES[i]!.cle, specialite: bornerSpecialite(f.specialite) || EMPLOYES[i]!.specialite }))
 }
 
 const ESSAIS = 3

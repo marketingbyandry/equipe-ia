@@ -21,8 +21,9 @@ export const ligneRendu = (o: { date: string; projet: string; demandeur: string;
 // Outils natifs de l'appelé ; ni Agent (un seul niveau) ni demander_a.
 export const NATIFS_APPELE = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'ToolSearch', 'WebSearch', 'WebFetch', 'Skill']
 
-// Types légers : ils partent de ces outils natifs (pas de Bash, Grep, Skill…) et du seul MCP de leur fiche, pas du socle. Plume = les outils de content-builder (~9 500 tokens au démarrage, contre ~20 000 avec la boîte entière).
-export const NATIFS_LEGERS: Record<string, string[]> = { plume: ['Read', 'Write', 'Edit', 'WebSearch', 'WebFetch'] }
+// Types légers : ils partent de ces outils natifs (pas de Bash, Grep…) et du seul MCP de leur fiche, pas du socle. Plume = les outils de content-builder (~9 500 tokens au démarrage, contre ~20 000 avec la boîte entière).
+// ToolSearch : les MCP différés de sa fiche (Drive, Notion, Claude Docs) ; Skill : ses skills de fiche, que la section lui indique.
+export const NATIFS_LEGERS: Record<string, string[]> = { plume: ['Read', 'Write', 'Edit', 'WebSearch', 'WebFetch', 'ToolSearch', 'Skill'] }
 
 // Outils de l'appelé : natifs de départ + outils MCP de sa boîte (socle compris, sauf type léger) parmi `noms`, ceux que le moteur liste maintenant ; `Artifact` s'il existe sous ce nom.
 export function outilsAppele(cle: string, outilsFiche: readonly string[], noms: readonly string[]): string[] {

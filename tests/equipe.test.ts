@@ -86,3 +86,7 @@ test('spécialité : trois éléments au plus, 30 caractères au plus, pour chac
     expect(e.specialite.length).toBeLessThanOrEqual(30)
   }
 })
+
+test('mission et spécialité : ni guillemet ni antislash (écrites entre guillemets dans le YAML des fiches)', () => {
+  for (const e of EMPLOYES) for (const v of [e.mission, e.specialite]) expect(v).not.toMatch(/["\\]/)
+})
