@@ -24,6 +24,8 @@ declare module 'claude-code' {
       // Section de réveil et liberté en vigueur, figées au réveil, à la restauration et au compactage.
       section: string | null
       liberte: string | null
+      // Section de réveil portée par le dernier prompt.compose ('' : sans section ; null : pas encore composé).
+      composee: string | null
       // Filtrage de la session principale : socle ∪ boîte du titulaire, figée jusqu'à la compaction (null : pas de filtre).
       filtre: Shaped<Boite | null>
       panneauOuvert: boolean

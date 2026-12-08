@@ -3,9 +3,10 @@ import { EMPLOYES } from '../src/equipe'
 import { aujourdhui, bash, brancher, composer, demarrer, derniereCommande, dire, fiche, fin, note, origin, reponse } from './moteur'
 import type { Moteur } from './moteur'
 
-test('@createur fais X : titulaire, texte transmis sans le prefixe, section jointe au tour', async ($, on) => {
+test('@createur fais X : titulaire, texte transmis sans le prefixe, section jointe au tour (réveil en cours de route)', async ($, on) => {
   const m = brancher(on)
   await demarrer($)
+  await composer($)
   await dire($, '@createur fais X')
   expect(m.prompts.at(-1).text).toBe('fais X')
   expect(m.prompts.at(-1).context.join('\n')).toContain('tu es Créateur')
@@ -436,4 +437,14 @@ test('Service client : refus puis « ok envoie » : un seul envoi passe ; le bou
   await ui.press({ key: 'autoriser-envoi' })
   expect((await reply()).deny).toBeUndefined()
   await ui.unmount()
+})
+
+test('premier tour d\'une session neuve : la section vient de prompt.compose, pas du contexte du message', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await dire($, '@createur fais X')
+  expect(m.prompts.at(-1).context ?? []).toEqual([])
+  expect((await composer($)).some((x) => x.id === 'equipe-ia:reveil' && x.text.includes('tu es Créateur'))).toBe(true)
+  await dire($, '@plume écris')
+  expect(m.prompts.at(-1).context.join('\n')).toContain('tu es Plume')
 })
