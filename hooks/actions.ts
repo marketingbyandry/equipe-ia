@@ -248,8 +248,11 @@ export async function majStatut($: Dollar): Promise<void> {
 }
 
 // Mode Auto : réglage de la personne, gardé dans le store pour toutes les sessions (défaut : non).
+// Variables EQUIPE_AUTO / EQUIPE_FILTRAGE (« 1 » ou « 0 ») : forcent le réglage pour ce processus (bancs d'essai), sans toucher au store.
+const force = (v: string | undefined | null): boolean | null => (v === '1' ? true : v === '0' ? false : null)
+
 export async function autoActif($: Dollar): Promise<boolean> {
-  return (await $.store.get('auto')) === true
+  return force(await $.env.get('EQUIPE_AUTO')) ?? (await $.store.get('auto')) === true
 }
 
 type AutoSession = { suspendu: boolean; compteur: number; precedent: string | null; retourInterdit: string | null; t: number }
@@ -282,7 +285,7 @@ export async function suspendreSiRemplace($: Dollar): Promise<void> {
 
 // Filtrage : réglage de la personne, gardé dans le store (défaut : non).
 export async function filtrageActif($: Dollar): Promise<boolean> {
-  return (await $.store.get('filtrage')) === true
+  return force(await $.env.get('EQUIPE_FILTRAGE')) ?? (await $.store.get('filtrage')) === true
 }
 
 export async function basculerFiltrage($: Dollar): Promise<void> {
