@@ -7,6 +7,7 @@ BANC = os.path.dirname(os.path.abspath(__file__))
 TACHES = sys.argv[1:] or ['b1', 'b2', 'p1', 'p2', 'v1', 'v2']
 MASQUE = re.compile(r'filtr\w*|r[ée]veil\w*|EQUIPE_\w+|eval/(cwd|vaults|out)/\S+', re.I)
 MAX = 30000
+ENTREES = {'panier.js', 'trafic.csv'}  # fichiers posés par les prep-*.sh, pas des livrables
 
 def lire(p, n=MAX):
     try:
@@ -21,7 +22,9 @@ def livrables(t, wd):
         diff = subprocess.run(['git', '-C', r, 'diff', 'main...mesure-type'], capture_output=True, text=True).stdout or '(pas de branche mesure-type ou diff vide)'
         log = subprocess.run(['git', '-C', r, 'log', '--oneline', 'main..mesure-type'], capture_output=True, text=True).stdout
         return f'### Commits\n```\n{log}\n```\n### Diff\n```diff\n{diff[:MAX]}\n```'
-    noms = {'b2': ['index.html'], 'p1': ['posts.md'], 'p2': ['article.md']}.get(t, [])
+    noms = {'b2': ['index.html'], 'p1': ['posts.md'], 'p2': ['article.md']}.get(t)
+    if noms is None:  # autres tâches : tous les fichiers texte produits, hors entrées préparées
+        noms = [f for f in sorted(os.listdir(wd)) if f not in ENTREES and f.endswith(('.md', '.html', '.svg', '.txt'))] if os.path.isdir(wd) else []
     autres = [f for f in sorted(os.listdir(wd)) if f not in noms] if os.path.isdir(wd) else []
     s = ''.join(f'### {n}\n```\n{lire(os.path.join(wd, n))}\n```\n' for n in noms)
     return s + (f'\nAutres fichiers créés : {", ".join(autres)}\n' if autres else '')

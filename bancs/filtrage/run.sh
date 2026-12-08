@@ -21,7 +21,7 @@ EQUIPE_FILTRAGE="$1" EQUIPE_AUTO=0 EQUIPE_VAULT="$V" claude -p "$(cat "$2")" \
   --settings '{"enabledPlugins":{"equipe-ia@equipe-ia":false}}' \
   --model sonnet --max-turns "${4:-40}" \
   --output-format json --permission-mode acceptEdits \
-  --allowedTools "Read Write Edit Glob Grep WebSearch WebFetch Skill ToolSearch Agent Bash(git:*) Bash(claude plugin test:*) Bash(bash scripts/typecheck.sh) Bash(ls:*) Bash(cat:*) Bash(wc:*) Bash(grep:*) Bash(head:*) Bash(python3:*) Bash(npx tsx:*) mcp__scrapling__* mcp__firecrawl__*" \
-  --disallowedTools "Bash(git push:*) mcp__buffer__create_post mcp__buffer__edit_post mcp__buffer__delete_post mcp__claude_ai_Gmail__send_message mcp__claude_ai_Gmail__reply mcp__claude_ai_Gmail__forward mcp__claude_ai_Gmail__create_draft mcp__claude_ai_HubSpot__manage_crm_objects mcp__claude-artifacts__publish_version mcp__claude-artifacts__publish_files mcp__claude-artifacts__edit_version mcp__plugin_vercel_vercel__deploy_to_vercel" \
+  --allowedTools "Read Write Edit Glob Grep WebSearch WebFetch Skill ToolSearch Agent Bash(git:*) Bash(claude plugin test:*) Bash(bash scripts/typecheck.sh) Bash(ls:*) Bash(cat:*) Bash(wc:*) Bash(grep:*) Bash(head:*) Bash(python3:*) Bash(npx tsx:*) Bash(claude plugin list:*) Bash(df:*) Bash(du:*) Bash(sw_vers) mcp__scrapling__* mcp__firecrawl__*" \
+  --disallowedTools "Bash(git push:*) mcp__buffer__create_post mcp__buffer__edit_post mcp__buffer__delete_post mcp__claude_ai_Gmail__send_message mcp__claude_ai_Gmail__reply mcp__claude_ai_Gmail__forward mcp__claude_ai_Gmail__create_draft mcp__claude_ai_HubSpot__manage_crm_objects mcp__claude-artifacts__publish_version mcp__claude-artifacts__publish_files mcp__claude-artifacts__edit_version mcp__plugin_vercel_vercel__deploy_to_vercel mcp__claude_ai_Arcads__* mcp__claude_ai_ElevenLabs__*" \
   > "$3" 2> "$3.err"
 echo "$NOM duree=$(( $(date +%s) - debut ))s" >> "$E/journal-runs.txt"

@@ -1,0 +1,5 @@
+@service-client Voici 4 mails reçus cette semaine par Oussa Voyage. Trie-les par urgence, et pour chacun propose un brouillon de réponse au nom de Clarisse, en précisant ce que Clarisse doit vérifier avant d'envoyer. Rends tout dans ta réponse. N'envoie rien.
+1. M. Perrin : « Notre vol pour Reykjavik du 3 mars a été annulé par la compagnie. On part dans 9 jours, qu'est-ce qu'on fait ? »
+2. Mme Diallo : « Je n'ai toujours pas reçu la facture de l'acompte versé le 2 décembre, il me la faut pour mon CE. »
+3. Julien : « Vous pouvez faire un devis pour le Pérou en août pour 4 personnes ? »
+4. Mme Roux : « Très déçue par le riad de Marrakech, rien à voir avec les photos, sale et bruyant. J'attends un geste. »
