@@ -7,7 +7,7 @@ import { MAX_APPELS, REFUS_LIMITE, ligneRendu, outilsAppele, promptAppele, promp
 import { extraireFait, extrairePr } from '../src/journal'
 import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
-import { lireFiche } from '../src/vault'
+import { lireAnnuaire, lireFiche } from '../src/vault'
 import { aujourdhui, attendreRendu, ecrireOuFile, employe, fsDe, proc, rafraichir, tronquer } from './actions'
 import type { Dollar } from './actions'
 
@@ -48,9 +48,10 @@ export async function enregistrerEmploye($: Dollar, cle: string, planchers: Libe
   const f = await lireFiche(fsDe($), proc.vault, cle)
   const noms = (await $.tool.list()).map((t) => t.name)
   const tools = outilsAppele(cle, [...f.outils, ...empruntsValides(f.emprunts).valides], noms)
+  const annuaire = await lireAnnuaire(fsDe($), proc.vault)
   const types: string[] = []
   for (const plancher of planchers) {
-    const section = construireSection({ ...f, liberte: plusStricte(plusStricte(e.liberte, f.liberte), plancher) })
+    const section = construireSection({ ...f, liberte: plusStricte(plusStricte(e.liberte, f.liberte), plancher) }, undefined, annuaire)
     const r = await $.agent.register({ name: plancher === 'autonome' ? cle : `${cle}-${plancher}`, description: `${e.nom} : ${e.mission}`, prompt: promptSysteme(section), tools, omitClaudeMd: true })
     types.push(r.agent)
   }

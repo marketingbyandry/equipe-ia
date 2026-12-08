@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { EMPLOYES } from '../src/equipe'
 import { agentOffert, boite, empruntsValides, filtrerListeSkills, outilOffert } from '../src/filtrage'
 
 const b = boite(['superpowers:*', 'firecrawl', 'mcp__scrapling__*', 'Fireflies', 'Zoho Desk', 'Gmail en lecture', 'subagent-driven-development'], ['dev-builder', 'architect', 'Plan'])
@@ -92,4 +93,8 @@ test('socle : quality-reviewer et les skills de débogage et de relecture toujou
   expect(agentOffert('quality-reviewer', b)).toBe(true)
   const liste = '- superpowers:systematic-debugging: d.\n- superpowers:requesting-code-review: r.\n- zzz: x'
   expect(filtrerListeSkills(liste, b)).toBe('- superpowers:systematic-debugging: d.\n- superpowers:requesting-code-review: r.')
+})
+
+test('socle : quality-reviewer offert quel que soit le titulaire (une boîte par employé)', () => {
+  for (const e of EMPLOYES) expect(agentOffert('quality-reviewer', boite([`outil-${e.cle}`], [`agent-${e.cle}`]))).toBe(true)
 })

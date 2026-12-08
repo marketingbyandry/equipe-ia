@@ -78,3 +78,11 @@ test('combinaisons : 10, les 3 premieres recommandees, maillons connus', () => {
   expect(COMBINAISONS.find((c) => c.id === '7')?.maillons).toEqual(['marketeur', 'plume', 'createur', 'cm', 'veilleur'])
   expect(COMBINAISONS.find((c) => c.id === '2')?.maillons).toEqual(['veilleur', 'marketeur', 'plume', 'toi', 'veilleur', 'conseiller'])
 })
+
+test('spécialité : trois éléments au plus, 30 caractères au plus, pour chacun des 13 employés', () => {
+  expect(EMPLOYES).toHaveLength(13)
+  for (const e of EMPLOYES) {
+    expect(e.specialite.split(',').length).toBeLessThanOrEqual(3)
+    expect(e.specialite.length).toBeLessThanOrEqual(30)
+  }
+})

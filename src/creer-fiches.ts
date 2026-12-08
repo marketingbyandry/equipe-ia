@@ -55,6 +55,7 @@ cle: ${e.cle}
 alias: ${liste(e.alias)}
 niveau: ${e.niveau}
 ${e.cle === 'createur' ? 'manager: Marketeur\n' : ''}mission: "${e.mission}"
+specialite: "${e.specialite}"
 liberte: ${e.liberte}
 mots_cles: ${liste(e.motsCles)}
 outils: ${liste(a?.outils ?? [])}

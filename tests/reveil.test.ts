@@ -49,18 +49,25 @@ test('sans combinaison : pas de ligne de chaine', () => {
   expect(construireSection(base())).not.toContain('maillon courant')
 })
 
-test('annuaire : une ligne par autre employé (clé et spécialité), la consigne demander_a, environ 150 tokens', () => {
-  const s = construireSection(base())
-  const a = s.slice(s.indexOf('### Annuaire'), s.indexOf('### Rappels'))
-  for (const e of EMPLOYES.filter((x) => x.cle !== 'createur')) expect(a).toMatch(new RegExp(`^- ${e.cle} : \\S`, 'm'))
-  expect(a).not.toMatch(/^- createur :/m)
-  expect(a).toContain('demander_a(clé, …)')
-  expect(a.length).toBeLessThanOrEqual(800)
+test('annuaire : une ligne, les 13 clés avec leur spécialité lue dans les fiches, consigne demander_a, ≤ 520 caractères (~210 tokens mesurés)', () => {
+  const annuaire = EMPLOYES.map((e) => ({ cle: e.cle, specialite: e.cle === 'builder' ? 'spécialité de fiche' : e.specialite }))
+  const s = construireSection(base(), undefined, annuaire)
+  const ligne = s.split('\n').find((l) => l.startsWith('Annuaire'))!
+  expect(ligne).toBeDefined()
+  for (const e of EMPLOYES) expect(ligne).toContain(`${e.cle}: `)
+  expect(ligne).toContain('builder: spécialité de fiche')
+  expect(ligne).toContain('demander_a(clé, …)')
+  expect(ligne.length).toBeLessThanOrEqual(520)
+})
+
+test('annuaire par défaut : spécialités du registre', () => {
+  const ligne = construireSection(base()).split('\n').find((l) => l.startsWith('Annuaire'))!
+  for (const e of EMPLOYES) expect(ligne).toContain(`${e.cle}: ${e.specialite}`)
 })
 
 test('annuaire : jamais tronqué, même avec une fiche énorme', () => {
   const s = construireSection(base({ fiche: 'x'.repeat(20000), regles: 'r'.repeat(20000) }))
   expect(s.length).toBeLessThanOrEqual(MAX_SECTION)
-  expect(s).toContain('- service-client : ')
+  expect(s).toContain('service-client: ')
   expect(s).toContain('demander_a(clé, …)')
 })

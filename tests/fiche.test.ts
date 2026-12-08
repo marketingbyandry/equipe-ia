@@ -136,3 +136,9 @@ test('emprunts : liste de la fiche, vide par défaut', () => {
   expect(parseFiche('---\nnom: Plume\nemprunts: ["mcp__x__get_*", y]\n---\n', {}).emprunts).toEqual(['mcp__x__get_*', 'y'])
   expect(parseFiche('---\nnom: Plume\n---\n', {}).emprunts).toEqual([])
 })
+
+test('specialite : lue dans la fiche, sinon défaut, sinon trois premiers éléments de la mission', () => {
+  expect(parseFiche('---\nnom: X\nspecialite: "a, b, c"\n---\n', { specialite: 'd' }).specialite).toBe('a, b, c')
+  expect(parseFiche('---\nnom: X\n---\n', { specialite: 'd' }).specialite).toBe('d')
+  expect(parseFiche('---\nnom: X\nmission: "un, deux, trois, quatre ; suite"\n---\n', {}).specialite).toBe('un, deux, trois')
+})

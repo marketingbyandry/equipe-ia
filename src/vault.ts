@@ -49,10 +49,16 @@ const cheminReel = async (fs: Fs, dossier: string, fichier: string) => (await ch
 
 export async function lireFiche(fs: Fs, vault: string, cle: string): Promise<Fiche> {
   const e = employe(cle)
-  const defaut: Partial<Fiche> = { cle, nom: e?.nom ?? cle, alias: e?.alias ?? [], niveau: e?.niveau, mission: e?.mission, liberte: e?.liberte, motsCles: e?.motsCles }
+  const defaut: Partial<Fiche> = { cle, nom: e?.nom ?? cle, alias: e?.alias ?? [], niveau: e?.niveau, mission: e?.mission, specialite: e?.specialite, liberte: e?.liberte, motsCles: e?.motsCles }
   const note = e ? await trouver(fs, vault, e.nom) : null
   if (note === null) return { ...parseFiche('', defaut), lisible: false }
   return parseFiche(note.md, defaut)
+}
+
+// Annuaire du réveil : la clé et la spécialité de chaque employé, lues dans les 13 fiches.
+export async function lireAnnuaire(fs: Fs, vault: string): Promise<{ cle: string; specialite: string }[]> {
+  const fiches = await Promise.all(EMPLOYES.map((e) => lireFiche(fs, vault, e.cle)))
+  return fiches.map((f, i) => ({ cle: EMPLOYES[i]!.cle, specialite: f.specialite }))
 }
 
 const ESSAIS = 3
