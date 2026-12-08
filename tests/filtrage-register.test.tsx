@@ -133,3 +133,24 @@ test('sous-agent : les emprunts valides entrent dans ses outils, pas les autres'
   expect(t.tools).toContain('mcp__claude_ai_Figma__get_design_context')
   expect(t.tools).not.toContain('mcp__claude_ai_Posthog__exec')
 })
+
+test('EQUIPE_FILTRAGE=1 force le filtrage malgré le store à non ; EQUIPE_FILTRAGE=0 le coupe malgré le store à oui', async ($, on) => {
+  const m = brancher(on)
+  m.env.EQUIPE_FILTRAGE = '1'
+  avecOutils(m, 'builder', '"vercel:*"', '[dev-builder]')
+  on('session.compact', () => ({ skip: 'test' }))
+  await demarrer($)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
+  expect(m.store.get('filtrage')).toBeUndefined()
+})
+
+test('EQUIPE_FILTRAGE=0 coupe le filtrage malgré le store à oui', async ($, on) => {
+  const m = brancher(on)
+  m.store.set('filtrage', true)
+  m.env.EQUIPE_FILTRAGE = '0'
+  on('session.compact', () => ({ skip: 'test' }))
+  await demarrer($)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+})

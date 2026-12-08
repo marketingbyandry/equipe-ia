@@ -74,7 +74,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     try {
       const home = (await $.env.get('HOME')) ?? ''
-      const vault = String(options.vault ?? '~/Documents/Obsidian Vault')
+      // EQUIPE_VAULT : vault de rechange pour ce processus (bancs d'essai : les journaux réels restent intacts).
+      const vault = (await $.env.get('EQUIPE_VAULT')) || String(options.vault ?? '~/Documents/Obsidian Vault')
       proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
       proc.aPrevenu = false
       proc.projet = nomProjet(e.cwd, (await $.session.repo().catch(() => null))?.remote ?? null)

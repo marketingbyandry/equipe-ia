@@ -16,6 +16,7 @@ export const attendre = (ms: number) => new Promise<void>((ok) => setTimeout(ok,
 export type Moteur = {
   disque: Record<string, string>
   store: Map<string, unknown>
+  env: Record<string, string>
   statuts: (string | undefined)[]
   toasts: string[]
   appels: any[]
@@ -43,7 +44,7 @@ export type Moteur = {
 
 // Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
 export function brancher(on: any): Moteur {
-  const m: Moteur = { disque: {}, store: new Map(), statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], outilsDeclares: [], types: new Map(), outilsListe: [], horloge: mock.clock(on) }
+  const m: Moteur = { disque: {}, store: new Map(), env: {}, statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], outilsDeclares: [], types: new Map(), outilsListe: [], horloge: mock.clock(on) }
   for (const e of EMPLOYES) m.disque[note(e.nom)] = fiche(e)
   on('fs.exists', (_: any, e: any) => ({ value: e.path in m.disque }))
   on('fs.read', (_: any, e: any) => {
@@ -101,7 +102,7 @@ export function brancher(on: any): Moteur {
     m.fermes.push(e.id)
     return { value: undefined }
   })
-  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? HOME : undefined }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? HOME : m.env[e.name] }))
   on('session.id', () => ({ value: 's1' }))
   on('session.repo', () => ({ value: { root: '/p/equipe-ia', remote: 'git@github.com:marketingbyandry/equipe-ia.git', internal: false, name: null } }))
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
