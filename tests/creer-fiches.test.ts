@@ -68,6 +68,7 @@ test('note absente : créée, lisible, outils non vides pour Créateur', async (
   expect(f.niveau).toBe('technicien')
   expect(f.manager).toBe('Marketeur')
   expect(f.mission).toBe("s'inspire de tout visuellement et le transforme en rendu")
+  expect(f.specialite).toBe('visuels, design, vidéo')
   expect(f.alias).toEqual(['créa'])
   expect(f.motsCles).toContain('maquette')
   expect(f.outils.length).toBeGreaterThan(0)

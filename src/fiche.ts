@@ -8,6 +8,7 @@ export interface Fiche {
   niveau: Niveau
   manager?: string
   mission: string
+  specialite: string
   liberte: Liberte
   motsCles: string[]
   outils: string[]
@@ -108,6 +109,10 @@ function lignesJournal(lignes: string[], iMarqueur: number): number[] {
 const texte = (v: Valeur | undefined) => (typeof v === 'string' ? v : undefined)
 const liste = (v: Valeur | undefined) => (Array.isArray(v) ? v : undefined)
 
+// Spécialité de secours : les trois premiers éléments de la mission, avant le premier « ; ».
+export const resumeMission = (mission: string): string =>
+  mission.split(';')[0]!.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 3).join(', ')
+
 export function parseFiche(md: string, defaut: Partial<Fiche>): Fiche {
   const lignes = lignesDe(md)
   const fin = bornes(lignes)
@@ -116,13 +121,15 @@ export function parseFiche(md: string, defaut: Partial<Fiche>): Fiche {
   const niveau = texte(champs.get('niveau'))
   const iMarqueur = lignes.findIndex((l) => nu(l).trim() === MARQUEUR)
   const n = Number.parseInt(texte(champs.get('interventions')) ?? '', 10)
+  const mission = texte(champs.get('mission')) ?? defaut.mission ?? ''
   return {
     nom: texte(champs.get('nom')) ?? defaut.nom ?? '',
     cle: texte(champs.get('cle')) ?? defaut.cle ?? '',
     alias: liste(champs.get('alias')) ?? defaut.alias ?? [],
     niveau: niveau !== undefined && NIVEAUX.includes(niveau) ? (niveau as Niveau) : (defaut.niveau ?? 'technicien'),
     manager: texte(champs.get('manager')) ?? defaut.manager,
-    mission: texte(champs.get('mission')) ?? defaut.mission ?? '',
+    mission,
+    specialite: texte(champs.get('specialite')) ?? defaut.specialite ?? resumeMission(mission),
     liberte: liberte !== undefined && LIBERTES.includes(liberte) ? (liberte as Liberte) : (defaut.liberte ?? 'autonome'),
     motsCles: liste(champs.get('mots_cles')) ?? defaut.motsCles ?? [],
     outils: liste(champs.get('outils')) ?? defaut.outils ?? [],

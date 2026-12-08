@@ -21,11 +21,17 @@ export const ligneRendu = (o: { date: string; projet: string; demandeur: string;
 // Outils natifs de l'appelé ; ni Agent (un seul niveau) ni demander_a.
 export const NATIFS_APPELE = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'ToolSearch', 'WebSearch', 'WebFetch', 'Skill']
 
-// Natifs + outils MCP de sa boîte (socle compris) parmi `noms`, ceux que le moteur liste maintenant.
-export const outilsAppele = (outilsFiche: readonly string[], noms: readonly string[]): string[] => [
-  ...NATIFS_APPELE,
-  ...noms.filter((n) => n.startsWith('mcp__') && !n.startsWith('mcp__equipe-ia__') && outilOffert(n, boite(outilsFiche, []))),
-]
+// Types légers : ils partent de ces outils natifs (pas de Bash, Grep…) et du seul MCP de leur fiche, pas du socle. Plume = les outils de content-builder (~9 500 tokens au démarrage, contre ~20 000 avec la boîte entière).
+// ToolSearch : les MCP différés de sa fiche (Drive, Notion, Claude Docs) ; Skill : ses skills de fiche, que la section lui indique.
+export const NATIFS_LEGERS: Record<string, string[]> = { plume: ['Read', 'Write', 'Edit', 'WebSearch', 'WebFetch', 'ToolSearch', 'Skill'] }
+
+// Outils de l'appelé : natifs de départ + outils MCP de sa boîte (socle compris, sauf type léger) parmi `noms`, ceux que le moteur liste maintenant ; `Artifact` s'il existe sous ce nom.
+export function outilsAppele(cle: string, outilsFiche: readonly string[], noms: readonly string[]): string[] {
+  const mcp = (b: { outils: string[]; agents: string[] }) => noms.filter((n) => n.startsWith('mcp__') && !n.startsWith('mcp__equipe-ia__') && outilOffert(n, b))
+  const leger = NATIFS_LEGERS[cle]
+  if (leger) return [...leger, ...(noms.includes('Artifact') ? ['Artifact'] : []), ...mcp({ outils: [...outilsFiche], agents: [] })]
+  return [...NATIFS_APPELE, ...mcp(boite(outilsFiche, []))]
+}
 
 // Invite système du type d'agent : la section de réveil, puis les consignes (CLAUDE.md n'est pas chargé : la langue et le ton sont rappelés ici).
 export const promptSysteme = (section: string): string =>

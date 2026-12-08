@@ -8,7 +8,7 @@ import type { Liberte } from '../src/fiche'
 import { boite, empruntsValides } from '../src/filtrage'
 import { estEnvoi, plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
-import { lireFiche } from '../src/vault'
+import { lireAnnuaire, lireFiche } from '../src/vault'
 import { borner, ecrireLigne, rejouerFile } from '../src/vault'
 import type { EnAttente, Fs } from '../src/vault'
 
@@ -234,7 +234,7 @@ export async function figerSection($: Dollar): Promise<void> {
   }
   const f = await lireFiche(fsDe($), proc.vault, cle)
   const effective = plusStricte(emp.liberte, f.liberte)
-  const texte = construireSection({ ...f, liberte: effective }, (await read($, combo)) ?? undefined)
+  const texte = construireSection({ ...f, liberte: effective }, (await read($, combo)) ?? undefined, await lireAnnuaire(fsDe($), proc.vault))
   await update($, sectionFigee, () => texte)
   await update($, libertePosee, () => effective)
 }

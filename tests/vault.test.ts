@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { MAX_FILE, borner, cheminFiche, ecrireLigne, lireFiche, rejouerFile } from '../src/vault'
+import { MAX_FILE, MAX_SPECIALITE, borner, cheminFiche, ecrireLigne, lireAnnuaire, lireFiche, rejouerFile } from '../src/vault'
+import { EMPLOYES } from '../src/equipe'
 import type { Fs } from '../src/vault'
 
 const V = '/v'
@@ -203,4 +204,18 @@ test('rejeu d une ligne ancienne : derniere garde la date la plus recente', asyn
   await ecrireLigne(fs, V, 'createur', '- vieille', '2026-12-01')
   expect(d[chemin]).toContain('derniere: "2026-12-05"')
   expect(d[chemin]).toContain('interventions: 2')
+})
+
+test('lireAnnuaire : spécialité lue dans la fiche, bornée à une ligne de 30 caractères ; registre si note absente ou vide', async () => {
+  const d: Record<string, string> = {
+    [cheminFiche(V, 'Builder')]: '---\nnom: Builder\ncle: builder\nspecialite: "code, API, Vercel"\n---\n',
+    [cheminFiche(V, 'Plume')]: `---\nnom: Plume\ncle: plume\nspecialite: "${'x'.repeat(2000)}"\n---\n`,
+    [cheminFiche(V, 'Veilleur')]: '---\nnom: Veilleur\ncle: veilleur\nspecialite: ""\n---\n',
+  }
+  const a = await lireAnnuaire(fsMemoire(d), V)
+  expect(a.map((x) => x.cle)).toEqual(EMPLOYES.map((e) => e.cle))
+  expect(a.find((x) => x.cle === 'builder')!.specialite).toBe('code, API, Vercel')
+  expect(a.find((x) => x.cle === 'plume')!.specialite.length).toBeLessThanOrEqual(MAX_SPECIALITE)
+  expect(a.find((x) => x.cle === 'veilleur')!.specialite).toBe(EMPLOYES.find((e) => e.cle === 'veilleur')!.specialite)
+  expect(a.find((x) => x.cle === 'chef')!.specialite).toBe(EMPLOYES.find((e) => e.cle === 'chef')!.specialite)
 })
