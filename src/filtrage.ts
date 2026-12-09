@@ -8,7 +8,7 @@ export interface Boite {
 }
 
 export const SOCLE: Boite = {
-  outils: ['superpowers:brainstorming', 'superpowers:writing-plans', 'superpowers:verification-before-completion', 'superpowers:systematic-debugging', 'superpowers:requesting-code-review', 'claude-mem:mem-search', 'cap', 'mcp__plugin_claude-mem_mcp-search__*', 'mcp__equipe-ia__*'],
+  outils: ['superpowers:brainstorming', 'superpowers:writing-plans', 'superpowers:verification-before-completion', 'superpowers:systematic-debugging', 'superpowers:requesting-code-review', 'claude-mem:mem-search', 'cap', 'equipe-ia:trouve', 'mcp__plugin_claude-mem_mcp-search__*', 'mcp__equipe-ia__*'],
   agents: ['general-purpose', 'Explore', 'Plan', 'quality-reviewer'],
 }
 
@@ -37,6 +37,10 @@ const motif = (m: string, nom: string): boolean => {
 const slug = (s: string) => bas(s).replace(/[\s_]+/g, '-')
 // `claude_ai_Gmail` -> gmail ; `plugin_small-business_zoho-desk` -> zoho-desk.
 const serveur = (outil: string) => slug((outil.split('__')[1] ?? '').replace(/^claude_ai_/, '').replace(/^plugin_[^_]+_/, ''))
+
+// Union de deux boîtes (élargissement en cours de session : rien n'est retiré, aucun doublon).
+export const unir = (a: Boite, b: Boite): Boite => ({ outils: [...new Set([...a.outils, ...b.outils])], agents: [...new Set([...a.agents, ...b.agents])] })
+export const memeBoite = (a: Boite | null, b: Boite | null): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 export const boite = (outils: readonly string[], agents: readonly string[], emprunts: readonly string[] = []): Boite => ({ outils: [...SOCLE.outils, ...outils, ...emprunts], agents: [...SOCLE.agents, ...agents] })
 
@@ -67,6 +71,10 @@ export const agentOffert = (agent: string, b: Boite): boolean => !agent.startsWi
 const skillOffert = (nom: string, b: Boite): boolean => b.outils.some((e) => !e.startsWith('mcp__') && nomOuPlugin(e, nom))
 
 // Lignes `- nom: description` (la suite d'une description reste avec sa ligne) ; null si plus rien n'est offert.
+// Banc du 09/12 : sans ce pied, le modèle prenait la liste réduite pour la liste complète et refusait d'appeler un skill absent, même cité par CLAUDE.md.
+export const PIED_LISTE =
+  "\n\n(Liste réduite à la boîte de l'employé actif : plus de 370 autres skills existent en réserve. Pour une tâche de métier précise (animation, design, SEO, contenu, données, stratégie, finance…), charge d'abord le skill equipe-ia:trouve pour vérifier s'il existe un skill plus spécialisé que ceux d'ici : un skill générique (patterns, brainstorming, TDD) ne suffit pas. Idem si un skill cité ailleurs manque ici. Tout skill se charge par son nom exact avec l'outil Skill, même absent de cette liste.)"
+
 export function filtrerListeSkills(texte: string, b: Boite): string | null {
   const blocs: { nom: string | null; lignes: string[] }[] = [{ nom: null, lignes: [] }]
   for (const l of texte.split('\n')) {
@@ -76,7 +84,8 @@ export function filtrerListeSkills(texte: string, b: Boite): string | null {
   }
   const gardes = blocs.filter((x) => x.nom === null || skillOffert(x.nom, b))
   if (!gardes.some((x) => x.nom !== null)) return null
-  return gardes.flatMap((x) => x.lignes).join('\n')
+  const texteGarde = gardes.flatMap((x) => x.lignes).join('\n')
+  return gardes.length < blocs.length ? texteGarde + PIED_LISTE : texteGarde
 }
 
 // Un serveur reste si une entrée de la boîte vise l'un de ses outils (motif, libellé ou nom de serveur) ; son nom d'outil MCP est le nom d'affichage sans caractère hors [a-zA-Z0-9_-].
