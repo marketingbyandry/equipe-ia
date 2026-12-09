@@ -69,16 +69,15 @@ test('la section est figée entre deux requêtes, relue au compactage et au déb
 
 test('liberté : la plus stricte entre la table et la note, la même dans la section', async ($, on) => {
   const m = brancher(on)
-  // Plume est autonome dans la table, lecture-seule dans la note ; Veilleur l'inverse.
+  // Plume est autonome dans la table, lecture-seule dans la note ; Veilleur l'inverse (demande-d-abord dans la table, autonome dans la note).
   m.disque[note('Plume')] = m.disque[note('Plume')]!.replace('liberte: autonome', 'liberte: lecture-seule')
-  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace('liberte: lecture-seule', 'liberte: autonome')
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: autonome')
   await demarrer($)
   await dire($, '@plume écris')
   expect((await bash($, 'git push origin x')).deny).toBeDefined()
   expect((await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text).toContain('Liberté : lecture-seule')
   await dire($, '@veilleur surveille')
-  expect((await bash($, 'git push origin x')).deny).toBeDefined()
-  expect((await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text).toContain('Liberté : lecture-seule')
+  expect((await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text).toContain('Liberté : demande-d-abord')
 })
 
 test('délégation à dev-builder : ligne dans la note du Builder', async ($, on) => {

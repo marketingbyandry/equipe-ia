@@ -141,10 +141,12 @@ test('lecture seule : le nom du serveur ne blanchit pas ses outils', () => {
   expect(lect('mcp__search_fetch__delete_everything').refuser).toBeDefined()
 })
 
-test('lecture seule : Agent seulement pour un type de lecture', () => {
+// Décision d'Antoine du 09/12 : fluidité par défaut, un employé peut toujours lancer des agents (le « un seul niveau » des sous-agents reste).
+test('lecture seule : Agent permis, quel que soit le type', () => {
   expect(lect('Agent', { sousType: 'Explore' })).toEqual({})
-  expect(lect('Agent', { sousType: 'dev-builder' }).refuser).toBeDefined()
-  expect(lect('Agent').refuser).toBeDefined()
+  expect(lect('Agent', { sousType: 'dev-builder' })).toEqual({})
+  expect(lect('Agent')).toEqual({})
+  expect(lect('Agent', { enSousAgent: true }).refuser).toContain('Un seul niveau')
 })
 
 test('lecture seule : Bash, commandes de lecture évidentes seulement', () => {
