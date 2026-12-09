@@ -1,0 +1,8 @@
+@chef Voici mes chantiers en cours. Fais-moi le plan des 5 prochains jours ouvrés : priorise, découpe en tâches d'une demi-journée au plus, attribue chaque tâche à l'employé IA adapté, et pose les garde-fous (ce qui demande mon accord). Écris le plan dans plan.md, puis résume-le en 5 lignes dans ta réponse.
+1. Refonte du site d'Oussa Voyage (agence de voyages sur mesure de Clarisse) : maquette en ligne, Clarisse doit valider avant commande, il manque les textes des pages Destinations.
+2. Le Playbook (guide payant pour freelances) : chapitre Lancement à finir, prix pas encore fixé.
+3. Site cabinetms.fr (courtage énergie B2B) : le trafic organique baisse depuis 3 semaines, cause inconnue.
+4. Mod Équipe IA : mesurer la qualité sur 10 postes, droits du Veilleur à corriger.
+5. Facture d'un client en retard de 20 jours (1 200 €).
+6. Trois idées de vidéos TikTok jamais tournées.
+Contraintes : je travaille 5 h par jour, j'ai un TDA, je décroche si une journée a plus de 3 sujets.

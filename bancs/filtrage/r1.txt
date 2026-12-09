@@ -1,0 +1,1 @@
+@relecteur Relis panier.js avant que je le mette en production sur la boutique d'un client : correction, sécurité, cas limites. Classe tes constats par gravité avec la ligne concernée et la correction proposée. Écris la revue dans relecture.md. Ne modifie pas panier.js.

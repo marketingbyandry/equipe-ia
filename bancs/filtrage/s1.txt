@@ -1,0 +1,6 @@
+@cm Tu gères l'Instagram d'Oussa Voyage (agence de voyages sur mesure de Clarisse). Rédige une réponse à chacun de ces 5 commentaires reçus cette semaine, puis propose 4 idées de stories pour la semaine prochaine. Écris tout dans reponses.md. Ne publie rien.
+1. « Magnifique ! Vous faites aussi les voyages de noces ? »
+2. « 3 500 € pour 10 jours au Japon c'est du vol, je fais pareil seule pour moitié prix. »
+3. « On est partis en Islande avec vous en mai, nos enfants en parlent encore ❤️ »
+4. « Bonjour, j'ai envoyé un mail il y a 10 jours et pas de réponse… »
+5. « C'est quoi la différence avec une agence classique ? »
