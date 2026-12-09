@@ -69,23 +69,37 @@ async function tenterAuto($: Dollar, texte: string, ancien: string | null): Prom
   return true
 }
 
+// Initialisation du processus : au démarrage de la session, et à nouveau si le mod est rechargé en cours de session
+// (fichiers du mod modifiés, changement de branche) : l'état en mémoire (vault, projet, titulaire) repart alors à vide
+// et session.start ne repasse pas. Sans elle, demander_a répond « aucun employé en place » et les libertés ne s'appliquent plus.
+async function initialiser($: Dollar, cwd: string): Promise<void> {
+  const home = (await $.env.get('HOME')) ?? ''
+  // EQUIPE_VAULT : vault de rechange pour ce processus (bancs d'essai : les journaux réels restent intacts).
+  const vault = (await $.env.get('EQUIPE_VAULT')) || proc.vaultOption
+  proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
+  proc.aPrevenu = false
+  proc.projet = nomProjet(cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
+  await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
+  await $.tool.register(SPEC_OUTIL)
+  await enregistrerEquipe($)
+  await rejouer($)
+  await restaurer($)
+}
+
+// Rattrapage après un rechargement : vault vide = processus pas initialisé depuis le dernier chargement du mod.
+async function assurerInit($: Dollar): Promise<void> {
+  if (proc.vault !== '') return
+  await initialiser($, (await $.env.get('PWD')) ?? '')
+}
+
 export const register: Register = (on, options) => {
+  proc.vaultOption = String(options.vault ?? '~/Documents/Obsidian Vault')
   enregistrerPanneau(on)
   enregistrerCommande(on)
 
   on('session.start', async ($, e, next) => {
     try {
-      const home = (await $.env.get('HOME')) ?? ''
-      // EQUIPE_VAULT : vault de rechange pour ce processus (bancs d'essai : les journaux réels restent intacts).
-      const vault = (await $.env.get('EQUIPE_VAULT')) || String(options.vault ?? '~/Documents/Obsidian Vault')
-      proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
-      proc.aPrevenu = false
-      proc.projet = nomProjet(e.cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
-      await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
-      await $.tool.register(SPEC_OUTIL)
-      await enregistrerEquipe($)
-      await rejouer($)
-      await restaurer($)
+      await initialiser($, e.cwd)
     } catch (err) {
       log($, 'session.start', err)
     }
@@ -116,6 +130,7 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     try {
+      await assurerInit($)
       if (e.command !== undefined || e.isMeta !== undefined || !['composer', 'bridge', 'sdk'].includes(e.origin?.kind ?? '')) return next(e)
       let texte = e.text
       await update($, appelsInternes, () => 0)
@@ -181,6 +196,11 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', async ($, e, next) => {
+    try {
+      await assurerInit($)
+    } catch (err) {
+      log($, 'reinit', err)
+    }
     let sortant = e
     let cible: string | null = null
     let description = ''

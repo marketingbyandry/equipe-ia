@@ -5,9 +5,9 @@ test('la table compte les 13 employes de la note v2', () => {
   expect(EMPLOYES.map((e) => e.cle)).toEqual(['chef', 'conseiller', 'marketeur', 'relecteur', 'builder', 'createur', 'plume', 'cm', 'veilleur', 'maintenance', 'enqueteur', 'analyste', 'service-client'])
   expect(EMPLOYES.filter((e) => e.liberte !== 'autonome').map((e) => [e.cle, e.liberte])).toEqual([
     ['cm', 'demande-d-abord'],
-    ['veilleur', 'lecture-seule'],
+    ['veilleur', 'demande-d-abord'],
     ['enqueteur', 'demande-d-abord'],
-    ['analyste', 'lecture-seule'],
+    ['analyste', 'demande-d-abord'],
     ['service-client', 'demande-d-abord'],
   ])
 })

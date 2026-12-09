@@ -47,6 +47,8 @@ export const proc = {
   // Sous-agents dont le rendu n'est plus attendu : tout leur est refusé.
   expires: new Set<string>(),
   numero: 0,
+  // Option `vault` du mod, posée par register (relue par l'initialisation, y compris après un rechargement).
+  vaultOption: '~/Documents/Obsidian Vault',
   // Rendus attendus (par id de sous-agent), et rendus arrivés avant l'attente.
   attentes: new Map<string, (rendu: string | null) => void>(),
   arrivees: new Map<string, string | null>(),

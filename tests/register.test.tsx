@@ -69,16 +69,15 @@ test('la section est figée entre deux requêtes, relue au compactage et au déb
 
 test('liberté : la plus stricte entre la table et la note, la même dans la section', async ($, on) => {
   const m = brancher(on)
-  // Plume est autonome dans la table, lecture-seule dans la note ; Veilleur l'inverse.
+  // Plume est autonome dans la table, lecture-seule dans la note ; Veilleur l'inverse (demande-d-abord dans la table, autonome dans la note).
   m.disque[note('Plume')] = m.disque[note('Plume')]!.replace('liberte: autonome', 'liberte: lecture-seule')
-  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace('liberte: lecture-seule', 'liberte: autonome')
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: autonome')
   await demarrer($)
   await dire($, '@plume écris')
   expect((await bash($, 'git push origin x')).deny).toBeDefined()
   expect((await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text).toContain('Liberté : lecture-seule')
   await dire($, '@veilleur surveille')
-  expect((await bash($, 'git push origin x')).deny).toBeDefined()
-  expect((await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text).toContain('Liberté : lecture-seule')
+  expect((await composer($)).find((x) => x.id === 'equipe-ia:reveil')?.text).toContain('Liberté : demande-d-abord')
 })
 
 test('délégation à dev-builder : ligne dans la note du Builder', async ($, on) => {
@@ -132,8 +131,9 @@ test('sans titulaire, la publication n est pas filtrée par le mod', async ($, o
   expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeUndefined()
 })
 
-test('Veilleur : git push et envoi de mail refusés', async ($, on) => {
-  brancher(on)
+test('lecture seule (posée dans la note) : git push et envoi de mail refusés', async ($, on) => {
+  const m = brancher(on)
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: lecture-seule')
   await demarrer($)
   await dire($, '@veilleur surveille')
   expect((await bash($, 'git push origin x')).deny).toBeDefined()
@@ -386,13 +386,14 @@ for (const cle of ['titulaires', 'autoSession'] as const) {
   })
 }
 
-test('Veilleur : écriture, Notion et délégation à un employé refusées ; lecture et Explore permis', async ($, on) => {
-  brancher(on)
+test('lecture seule (posée dans la note) : écriture et Notion refusées ; lecture et tout Agent permis', async ($, on) => {
+  const m = brancher(on)
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: lecture-seule')
   await demarrer($)
   await dire($, '@veilleur surveille')
   expect((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y' })).deny).toContain('Lecture seule')
   expect((await $.tool.call({ tool: 'mcp__notion__notion-update-page' })).deny).toContain('Lecture seule')
-  expect((await $.tool.call({ tool: 'Agent', subagent_type: 'dev-builder', description: 'Corriger', prompt: 'x' })).deny).toContain('Lecture seule')
+  expect((await $.tool.call({ tool: 'Agent', subagent_type: 'dev-builder', description: 'Corriger', prompt: 'x' })).deny).toBeUndefined()
   expect((await $.tool.call({ tool: 'Agent', subagent_type: 'Explore', description: 'Chercher', prompt: 'x' })).deny).toBeUndefined()
   expect((await $.tool.call({ tool: 'Read', file_path: '/x' })).deny).toBeUndefined()
 })

@@ -17,7 +17,6 @@ const PUBLICATION_PREFIXES = ['mcp__plugin_small-business_tiktok__', 'mcp__claud
 
 // Lecture seule : liste blanche (tout ce qui n'y est pas est refusé).
 const OUTILS_LECTURE = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'mcp__equipe-ia__demander_a']
-const AGENTS_LECTURE = ['Explore', 'Plan']
 // Testé sur le nom de l'outil seul (après le dernier `__`) : le nom du serveur ne blanchit rien.
 const MCP_LECTURE = /(^|[_-])(get|list|read|view)[_-]|search|fetch|query/
 // graphql et sql peuvent porter une mutation ou une écriture : jamais en lecture seule.
@@ -43,7 +42,7 @@ function bashLecture(commande: string): boolean {
 
 function lectureAutorisee(o: { outil: string; commande?: string; sousType?: string }): boolean {
   if (OUTILS_LECTURE.includes(o.outil)) return true
-  if (o.outil === 'Agent') return AGENTS_LECTURE.includes(o.sousType ?? '')
+  if (o.outil === 'Agent') return true
   if (o.outil === 'Bash') return bashLecture(o.commande ?? '')
   const nom = o.outil.split('__').pop() ?? ''
   return o.outil.startsWith('mcp__') && MCP_LECTURE.test(nom) && !MCP_ECRITURE.test(nom)
@@ -85,7 +84,8 @@ export function decider(o: { liberte: Liberte | null; cle: string | null; outil:
   }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'demande-d-abord' && estEnvoi(o.outil) && !o.autorisationPublication) return { refuser: o.enSousAgent ? REFUS_ENVOI_SOUS_AGENT : REFUS_ENVOI }
-  if (o.cle === 'maintenance' && o.outil === 'Bash' && DESTRUCTIF.test(o.commande ?? '')) return { avertir: 'Maintenance : commande destructrice, vérifie avant de continuer.' }
+  // Troisième garde-fou, pour tous les employés (décision d'Antoine du 09/12) : publier, envoyer/dépenser, détruire.
+  if (o.outil === 'Bash' && DESTRUCTIF.test(o.commande ?? '')) return { avertir: 'Commande destructrice : vérifie avant de continuer.' }
   return {}
 }
 
