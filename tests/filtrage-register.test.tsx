@@ -42,8 +42,9 @@ test('instructions MCP : filtrées pour la session principale après réveil, in
   expect(await instructions($, 'sub1')).toBe(INSTR)
 })
 
-test('défaut non : rien n est filtré après le réveil', async ($, on) => {
-  await demarrerFiltre($, on, false)
+test('réglage non : rien n est filtré après le réveil', async ($, on) => {
+  const m0 = await demarrerFiltre($, on, false)
+  m0.store.set('filtrage', false)
   await dire($, '@builder go')
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
   expect(await skills($)).toBe(LISTE)
@@ -76,16 +77,46 @@ test('les types equipe-ia:* sont cachés du modèle, filtre ou pas', async ($, o
   expect(await agentOffert($, 'quality-reviewer')).toBe(true)
 })
 
-test('liste figée : un autre titulaire ne la change pas ; la compaction la recalcule', async ($, on) => {
+test('élargissement : un autre titulaire ajoute sa boîte sans rien retirer ; la compaction recalcule sur le seul titulaire', async ($, on) => {
   await demarrerFiltre($, on)
   await dire($, '@builder go')
   await dire($, '@veilleur veille')
-  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
-  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  expect(await offre($, 'mcp__plugin_vercel_vercel__deploy')).toBe(true)
+  expect(await skills($)).toBe('- cap: Cap.\n- firecrawl: Scrape.\n- vercel:deploy: Déploie.')
+  expect(await agentOffert($, 'dev-builder')).toBe(true)
+  expect(await agentOffert($, 'web-fetch')).toBe(true)
   await $.session.compact({ trigger: 'manual', messages: [] })
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
   expect(await offre($, 'mcp__plugin_vercel_vercel__deploy')).toBe(false)
   expect(await skills($)).toBe('- cap: Cap.\n- firecrawl: Scrape.')
+})
+
+test('premier message sans titulaire : socle ∪ boîte du Chef, puis la boîte d un employé réveillé s ajoute', async ($, on) => {
+  const m = await demarrerFiltre($, on)
+  avecOutils(m, 'chef', 'impeccable')
+  await dire($, 'bonjour, une question rapide')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
+  expect(await skills($)).toBe('- cap: Cap.\n- impeccable: Design.')
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__plugin_vercel_vercel__deploy')).toBe(true)
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.\n- impeccable: Design.')
+})
+
+test('trouve reste dans le socle : la réserve de skills est toujours atteignable', async ($, on) => {
+  await demarrerFiltre($, on)
+  await dire($, '@builder go')
+  const t = (await $.prompt.attachment({ type: 'skill_listing', text: '- equipe-ia:trouve: Trouve.\n- firecrawl: Scrape.', origin: { kind: 'engine' } })).text
+  expect(t).toBe('- equipe-ia:trouve: Trouve.')
+})
+
+test('défaut oui : sans réglage enregistré, le filtrage s applique', async ($, on) => {
+  const m = brancher(on)
+  avecOutils(m, 'builder', '"vercel:*"')
+  on('session.compact', () => ({ skip: 'test' }))
+  await demarrer($)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
 })
 
 test('bascule de l interrupteur : la liste est recalculée tout de suite (le moteur la garde figée jusqu au prochain envoi ou à la compaction)', async ($, on) => {
@@ -111,9 +142,13 @@ test('session reprise : le titulaire restauré fige la liste dès le démarrage'
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
 })
 
-test('interrupteur : défaut non, affiché dans le panneau', async ($, on) => {
-  await demarrerFiltre($, on, false)
-  const ui = await $.ui.mount(PANE)
+test('interrupteur : défaut oui, non s il est coupé, affiché dans le panneau', async ($, on) => {
+  const m = await demarrerFiltre($, on, false)
+  let ui = await $.ui.mount(PANE)
+  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : oui (au prochain envoi ou à la compaction)')
+  await ui.unmount()
+  m.store.set('filtrage', false)
+  ui = await $.ui.mount(PANE)
   expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non (au prochain envoi ou à la compaction)')
   await ui.unmount()
 })

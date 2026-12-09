@@ -5,7 +5,7 @@ import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
 import type { Liberte } from '../src/fiche'
-import { boite, empruntsValides } from '../src/filtrage'
+import { boite, empruntsValides, memeBoite, unir } from '../src/filtrage'
 import { estEnvoi, plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireAnnuaire, lireFiche } from '../src/vault'
@@ -283,9 +283,9 @@ export async function suspendreSiRemplace($: Dollar): Promise<void> {
   }
 }
 
-// Filtrage : réglage de la personne, gardé dans le store (défaut : non).
+// Filtrage : réglage de la personne, gardé dans le store (défaut : oui depuis 0.6.0).
 export async function filtrageActif($: Dollar): Promise<boolean> {
-  return force(await $.env.get('EQUIPE_FILTRAGE')) ?? (await $.store.get('filtrage')) === true
+  return force(await $.env.get('EQUIPE_FILTRAGE')) ?? (await $.store.get('filtrage')) !== false
 }
 
 export async function basculerFiltrage($: Dollar): Promise<void> {
@@ -293,14 +293,33 @@ export async function basculerFiltrage($: Dollar): Promise<void> {
   await figerFiltre($, true)
 }
 
-// Fige la liste au premier réveil (ou la recalcule avec `recalculer`, à la compaction : le cache du prompt est de toute façon refait). Sans `breakPromptCache`, un réveil après la première requête n'agit qu'à la prochaine compaction.
+// Boîte d'un employé : socle ∪ outils, agents et emprunts valides de sa fiche.
+async function boiteDe($: Dollar, cle: string): Promise<Boite> {
+  const f = await lireFiche(fsDe($), proc.vault, cle)
+  return boite(f.outils, f.agents, empruntsValides(f.emprunts).valides)
+}
+
+// Filtrage progressif : la liste ne fait que s'élargir pendant la session (un employé réveillé ajoute sa boîte, rien n'est retiré),
+// et `recalculer` (compaction, interrupteur) repart du seul titulaire, le cache du prompt étant de toute façon refait.
+// Un changement de liste n'agit qu'au prochain envoi (pas de `breakPromptCache`).
 export async function figerFiltre($: Dollar, recalculer = false): Promise<void> {
-  if (!recalculer && (await read($, filtre)) !== null) return
+  const actuel = await read($, filtre)
   const cle = await read($, titulaire)
-  const f = cle !== null && (await filtrageActif($)) ? await lireFiche(fsDe($), proc.vault, cle) : null
-  const neuf = f === null ? null : boite(f.outils, f.agents, empruntsValides(f.emprunts).valides)
-  if (neuf === null && (await read($, filtre)) === null) return
+  let neuf: Boite | null
+  if (!(await filtrageActif($))) neuf = null
+  else if (recalculer || actuel === null) neuf = cle !== null ? await boiteDe($, cle) : actuel === null ? null : await boiteDe($, 'chef')
+  else neuf = cle === null ? actuel : unir(actuel, await boiteDe($, cle))
+  if (memeBoite(neuf, actuel)) return
   await update($, filtre, () => neuf)
+  await $.ui.invalidate('tool.offer')
+  await $.ui.invalidate('prompt.attachment')
+}
+
+// Premier message sans titulaire (ni @nom ni bascule Auto) : socle ∪ boîte du Chef d'orchestre, qui oriente ; `trouve` et l'élargissement couvrent le reste.
+export async function figerSocle($: Dollar): Promise<void> {
+  if ((await read($, titulaire)) !== null || (await read($, filtre)) !== null || !(await filtrageActif($))) return
+  const b = await boiteDe($, 'chef')
+  await update($, filtre, () => b)
   await $.ui.invalidate('tool.offer')
   await $.ui.invalidate('prompt.attachment')
 }

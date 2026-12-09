@@ -8,7 +8,7 @@ export interface Boite {
 }
 
 export const SOCLE: Boite = {
-  outils: ['superpowers:brainstorming', 'superpowers:writing-plans', 'superpowers:verification-before-completion', 'superpowers:systematic-debugging', 'superpowers:requesting-code-review', 'claude-mem:mem-search', 'cap', 'mcp__plugin_claude-mem_mcp-search__*', 'mcp__equipe-ia__*'],
+  outils: ['superpowers:brainstorming', 'superpowers:writing-plans', 'superpowers:verification-before-completion', 'superpowers:systematic-debugging', 'superpowers:requesting-code-review', 'claude-mem:mem-search', 'cap', 'equipe-ia:trouve', 'mcp__plugin_claude-mem_mcp-search__*', 'mcp__equipe-ia__*'],
   agents: ['general-purpose', 'Explore', 'Plan', 'quality-reviewer'],
 }
 
@@ -37,6 +37,10 @@ const motif = (m: string, nom: string): boolean => {
 const slug = (s: string) => bas(s).replace(/[\s_]+/g, '-')
 // `claude_ai_Gmail` -> gmail ; `plugin_small-business_zoho-desk` -> zoho-desk.
 const serveur = (outil: string) => slug((outil.split('__')[1] ?? '').replace(/^claude_ai_/, '').replace(/^plugin_[^_]+_/, ''))
+
+// Union de deux boîtes (élargissement en cours de session : rien n'est retiré, aucun doublon).
+export const unir = (a: Boite, b: Boite): Boite => ({ outils: [...new Set([...a.outils, ...b.outils])], agents: [...new Set([...a.agents, ...b.agents])] })
+export const memeBoite = (a: Boite | null, b: Boite | null): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 export const boite = (outils: readonly string[], agents: readonly string[], emprunts: readonly string[] = []): Boite => ({ outils: [...SOCLE.outils, ...outils, ...emprunts], agents: [...SOCLE.agents, ...agents] })
 

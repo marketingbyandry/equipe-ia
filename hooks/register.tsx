@@ -10,7 +10,7 @@ import { ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepen
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
-import { PANNEAU, figerFiltre, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { REFUS_NON_IDENTIFIE } from '../src/commande'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, rendreAppel } from './commande'
@@ -137,6 +137,7 @@ export const register: Register = (on, options) => {
       // Le message devient « précédent » quel que soit le chemin (@nom, Auto coupé, combinaison).
       await ecrireAutoSession($, { precedent: tronquer(texte, 300) }).catch((err) => log($, 'auto/precedent', err))
       const cle = await read($, titulaire)
+      if (cle === null) await figerSocle($).catch((err) => log($, 'filtrage/socle', err))
       if (cle !== null) await update($, depuisReveil, (d) => (d.premierMessage === null ? { ...d, premierMessage: tronquer(texte, 100) } : d))
       // Hors bascule Auto, jamais de changement de titulaire ici : seulement une proposition que la bande affiche.
       if (bascule) {
