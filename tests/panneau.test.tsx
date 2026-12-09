@@ -64,7 +64,8 @@ test('ligne : mission, liberté restreinte, ancienneté', async ($, on) => {
   expect(t).toContain('jamais')
   expect(t).toContain('hier')
   expect(t).toContain('demande-d-abord')
-  expect(t).toContain('lecture-seule')
+  // Depuis le 09/12, plus aucun employé n'est en lecture seule dans la table : la ligne n'affiche plus ce niveau.
+  expect(t).not.toContain('lecture-seule')
   await ui.unmount()
 })
 

@@ -14,8 +14,10 @@ const ESPACEMENT = 3
 
 type FicheAuto = Pick<Fiche, 'cle' | 'motsCles'>
 
-// Exclusions décidées par la table codée en dur : une fiche modifiée à la main ne les lève pas.
-const exclu = (cle: string): boolean => cle === 'cm' || EMPLOYES.find((e) => e.cle === cle)?.liberte === 'demande-d-abord'
+// Exclusions codées en dur (une fiche modifiée à la main ne les lève pas) : les employés qui publient ou envoient ne se réveillent jamais seuls.
+// Liste explicite depuis le 09/12 : Veilleur et Analyste sont passés en demande-d-abord pour la fluidité, sans publier ni envoyer.
+const EXCLUS_AUTO = ['cm', 'enqueteur', 'service-client']
+const exclu = (cle: string): boolean => EXCLUS_AUTO.includes(cle)
 
 const decouper = (s: string): string[] => normaliser(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
 

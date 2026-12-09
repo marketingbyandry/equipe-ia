@@ -131,8 +131,9 @@ test('sans titulaire, la publication n est pas filtrée par le mod', async ($, o
   expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeUndefined()
 })
 
-test('Veilleur : git push et envoi de mail refusés', async ($, on) => {
-  brancher(on)
+test('lecture seule (posée dans la note) : git push et envoi de mail refusés', async ($, on) => {
+  const m = brancher(on)
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: lecture-seule')
   await demarrer($)
   await dire($, '@veilleur surveille')
   expect((await bash($, 'git push origin x')).deny).toBeDefined()
@@ -385,13 +386,14 @@ for (const cle of ['titulaires', 'autoSession'] as const) {
   })
 }
 
-test('Veilleur : écriture, Notion et délégation à un employé refusées ; lecture et Explore permis', async ($, on) => {
-  brancher(on)
+test('lecture seule (posée dans la note) : écriture et Notion refusées ; lecture et tout Agent permis', async ($, on) => {
+  const m = brancher(on)
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: lecture-seule')
   await demarrer($)
   await dire($, '@veilleur surveille')
   expect((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y' })).deny).toContain('Lecture seule')
   expect((await $.tool.call({ tool: 'mcp__notion__notion-update-page' })).deny).toContain('Lecture seule')
-  expect((await $.tool.call({ tool: 'Agent', subagent_type: 'dev-builder', description: 'Corriger', prompt: 'x' })).deny).toContain('Lecture seule')
+  expect((await $.tool.call({ tool: 'Agent', subagent_type: 'dev-builder', description: 'Corriger', prompt: 'x' })).deny).toBeUndefined()
   expect((await $.tool.call({ tool: 'Agent', subagent_type: 'Explore', description: 'Chercher', prompt: 'x' })).deny).toBeUndefined()
   expect((await $.tool.call({ tool: 'Read', file_path: '/x' })).deny).toBeUndefined()
 })

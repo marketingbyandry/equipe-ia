@@ -13,8 +13,14 @@ const PANE = {
 const RENDU = 'Palette : #111, #eee. Logo : logo.svg\nbilan:: palette et logo faits | reste: rien'
 
 // Le sous-agent répond tout de suite par défaut.
-async function demarrerCommande($: any, on: any, titulaire = 'builder', rendre: (id: string, e: any) => Promise<void> | void = () => undefined) {
+// Depuis le 09/12 plus aucun employé n'est en lecture seule dans la table : les tests du mécanisme la posent dans la note du Veilleur.
+const veilleurLectureSeule = (m: any) => {
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: lecture-seule')
+}
+
+async function demarrerCommande($: any, on: any, titulaire = 'builder', rendre: (id: string, e: any) => Promise<void> | void = () => undefined, preparer: (m: any) => void = () => undefined) {
   const m = brancher(on)
+  preparer(m)
   m.surSpawn = async (id, e) => {
     await rendre(id, e)
     return RENDU
@@ -64,7 +70,7 @@ test('un type d agent par employé, enregistré au démarrage : section de réve
   expect(m.types.get('equipe-ia:builder').prompt).toContain('Liberté : autonome')
   const t = m.types.get('equipe-ia:veilleur')
   expect(t.prompt).toContain('tu es Veilleur')
-  expect(t.prompt).toContain('Liberté : lecture-seule')
+  expect(t.prompt).toContain('Liberté : demande-d-abord')
   expect(t.prompt).toContain('français')
   expect(t.tools).toEqual(expect.arrayContaining(['Read', 'Grep', 'Bash', 'Skill', 'WebFetch', 'mcp__scrapling__fetch', 'mcp__plugin_claude-mem_mcp-search__search']))
   expect(t.tools).not.toContain('mcp__buffer__create_post')
@@ -156,6 +162,7 @@ test('cm appelé : il prépare, il ne publie pas sans accord ; Veilleur en lectu
     refus.push((await $.tool.call({ tool: 'Bash', command: 'git push origin x', agentId: id })).deny)
     return RENDU
   }
+  veilleurLectureSeule(m)
   await demanderA($, { employe: 'veilleur', demande: 'veille' })
   expect(refus[1]).toContain('Lecture seule')
 })
@@ -364,7 +371,7 @@ test('délégation : le sous-agent reçoit la liberté la plus stricte entre l�
   const m = await demarrerCommande($, on, 'veilleur', async (id) => {
     v.push((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: id })).deny)
     v.push((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: id })).deny)
-  })
+  }, veilleurLectureSeule)
   // Builder est autonome : sans plancher, le Veilleur contournerait sa lecture seule en lui déléguant.
   await demanderA($, { employe: 'builder', demande: 'écris le fichier' })
   expect(m.spawns[0].subagent_type).toBe('equipe-ia:builder-lecture-seule')
@@ -375,9 +382,10 @@ test('délégation : le sous-agent reçoit la liberté la plus stricte entre l�
 
 test('délégation : un appelant autonome n’affaiblit pas la liberté de l’appelé', async ($, on) => {
   const v: any[] = []
-  await demarrerCommande($, on, 'builder', async (id) => {
+  const m = await demarrerCommande($, on, 'builder', async (id) => {
     v.push((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: id })).deny)
   })
+  veilleurLectureSeule(m)
   await demanderA($, { employe: 'veilleur', demande: 'veille' })
   expect(v[0]).toContain('Lecture seule')
 })
