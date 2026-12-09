@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { PIED_LISTE } from '../src/filtrage'
 import { EMPLOYES } from '../src/equipe'
 import { brancher, demarrer, dire, fiche, note } from './moteur'
 
@@ -59,7 +60,7 @@ test('oui : avant tout réveil, tout est offert ; après, socle ∪ boîte du ti
   expect(await offre($, 'mcp__equipe-ia__demander_a')).toBe(true)
   expect(await offre($, 'mcp__plugin_claude-mem_mcp-search__search')).toBe(true)
   for (const n of ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash', 'ToolSearch', 'WebSearch', 'Skill', 'Agent']) expect(await offre($, n)).toBe(true)
-  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.')
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.' + PIED_LISTE)
   expect(await agentOffert($, 'dev-builder')).toBe(true)
   expect(await agentOffert($, 'web-fetch')).toBe(false)
   expect(await agentOffert($, 'general-purpose')).toBe(true)
@@ -83,13 +84,13 @@ test('élargissement : un autre titulaire ajoute sa boîte sans rien retirer ; l
   await dire($, '@veilleur veille')
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
   expect(await offre($, 'mcp__plugin_vercel_vercel__deploy')).toBe(true)
-  expect(await skills($)).toBe('- cap: Cap.\n- firecrawl: Scrape.\n- vercel:deploy: Déploie.')
+  expect(await skills($)).toBe('- cap: Cap.\n- firecrawl: Scrape.\n- vercel:deploy: Déploie.' + PIED_LISTE)
   expect(await agentOffert($, 'dev-builder')).toBe(true)
   expect(await agentOffert($, 'web-fetch')).toBe(true)
   await $.session.compact({ trigger: 'manual', messages: [] })
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
   expect(await offre($, 'mcp__plugin_vercel_vercel__deploy')).toBe(false)
-  expect(await skills($)).toBe('- cap: Cap.\n- firecrawl: Scrape.')
+  expect(await skills($)).toBe('- cap: Cap.\n- firecrawl: Scrape.' + PIED_LISTE)
 })
 
 test('premier message sans titulaire : socle ∪ boîte du Chef, puis la boîte d un employé réveillé s ajoute', async ($, on) => {
@@ -97,17 +98,17 @@ test('premier message sans titulaire : socle ∪ boîte du Chef, puis la boîte 
   avecOutils(m, 'chef', 'impeccable')
   await dire($, 'bonjour, une question rapide')
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
-  expect(await skills($)).toBe('- cap: Cap.\n- impeccable: Design.')
+  expect(await skills($)).toBe('- cap: Cap.\n- impeccable: Design.' + PIED_LISTE)
   await dire($, '@builder go')
   expect(await offre($, 'mcp__plugin_vercel_vercel__deploy')).toBe(true)
-  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.\n- impeccable: Design.')
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.\n- impeccable: Design.' + PIED_LISTE)
 })
 
 test('trouve reste dans le socle : la réserve de skills est toujours atteignable', async ($, on) => {
   await demarrerFiltre($, on)
   await dire($, '@builder go')
   const t = (await $.prompt.attachment({ type: 'skill_listing', text: '- equipe-ia:trouve: Trouve.\n- firecrawl: Scrape.', origin: { kind: 'engine' } })).text
-  expect(t).toBe('- equipe-ia:trouve: Trouve.')
+  expect(t).toBe('- equipe-ia:trouve: Trouve.' + PIED_LISTE)
 })
 
 test('défaut oui : sans réglage enregistré, le filtrage s applique', async ($, on) => {

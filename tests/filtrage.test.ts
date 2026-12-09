@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { EMPLOYES } from '../src/equipe'
-import { agentOffert, boite, empruntsValides, filtrerInstructionsMcp, filtrerListeSkills, outilOffert } from '../src/filtrage'
+import { PIED_LISTE, agentOffert, boite, empruntsValides, filtrerInstructionsMcp, filtrerListeSkills, outilOffert } from '../src/filtrage'
 
 const b = boite(['superpowers:*', 'firecrawl', 'mcp__scrapling__*', 'Fireflies', 'Zoho Desk', 'Gmail en lecture', 'subagent-driven-development'], ['dev-builder', 'architect', 'Plan'])
 
@@ -50,12 +50,18 @@ const LISTE = [
 ].join('\n')
 
 test('skill_listing : garde les lignes offertes (et leur suite), retire les autres', () => {
-  expect(filtrerListeSkills(LISTE, b)).toBe('- firecrawl: Scrape le web.\n- superpowers:brainstorming: Idées.\n- cap: Cap du jour.\n- superpowers:subagent-driven-development: Sous-agents.')
+  expect(filtrerListeSkills(LISTE, b)).toBe('- firecrawl: Scrape le web.\n- superpowers:brainstorming: Idées.\n- cap: Cap du jour.\n- superpowers:subagent-driven-development: Sous-agents.' + PIED_LISTE)
 })
 
 test('skill_listing : rien d offert -> null ; entête avant la première ligne conservé', () => {
   expect(filtrerListeSkills('- zzz: x', boite([], []))).toBeNull()
-  expect(filtrerListeSkills('Skills :\n- cap: Cap.\n- zzz: x', boite([], []))).toBe('Skills :\n- cap: Cap.')
+  expect(filtrerListeSkills('Skills :\n- cap: Cap.\n- zzz: x', boite([], []))).toBe('Skills :\n- cap: Cap.' + PIED_LISTE)
+})
+
+test('skill_listing : pied de liste seulement quand des skills sont retirés ; il pointe vers trouve et le nom exact', () => {
+  expect(filtrerListeSkills('- cap: Cap.', boite([], []))).toBe('- cap: Cap.')
+  expect(PIED_LISTE).toContain('equipe-ia:trouve')
+  expect(PIED_LISTE).toContain('nom exact')
 })
 
 test('libellés de la table : Mailchimp, Apollo, Monday, Intercom en lecture', () => {
@@ -92,7 +98,7 @@ test('socle : quality-reviewer et les skills de débogage et de relecture toujou
   const b = boite([], [])
   expect(agentOffert('quality-reviewer', b)).toBe(true)
   const liste = '- superpowers:systematic-debugging: d.\n- superpowers:requesting-code-review: r.\n- zzz: x'
-  expect(filtrerListeSkills(liste, b)).toBe('- superpowers:systematic-debugging: d.\n- superpowers:requesting-code-review: r.')
+  expect(filtrerListeSkills(liste, b)).toBe('- superpowers:systematic-debugging: d.\n- superpowers:requesting-code-review: r.' + PIED_LISTE)
 })
 
 test('socle : quality-reviewer offert quel que soit le titulaire (une boîte par employé)', () => {
