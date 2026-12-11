@@ -134,7 +134,7 @@ test('au plus 3 appels par message, le 4e refusé ; un nouveau message remet à 
   expect((await demanderA($, { employe: 'createur', demande: 'n4' })).deny).toBeUndefined()
 })
 
-test('soi-même, clé inconnue, sans titulaire : refusés', async ($, on) => {
+test('soi-même, clé inconnue, demande vide : refusés (avec un titulaire)', async ($, on) => {
   const m = await demarrerCommande($, on)
   expect((await demanderA($, { employe: 'builder', demande: 'x' })).deny).toContain('toi-même')
   expect((await demanderA($, { employe: 'fantome', demande: 'x' })).deny).toContain('inconnu')
@@ -156,6 +156,53 @@ test('sans titulaire : la session principale (Antoine) peut appeler un employé,
   expect((await demanderA($, { employe: 'fantome', demande: 'x' })).deny).toContain('inconnu')
   expect((await demanderA($, { employe: 'createur', demande: '' })).deny).toBeDefined()
   expect(m.spawns).toHaveLength(1)
+})
+
+test('sans titulaire : le CM appelé reste en demande-d-abord, « ok publie » n’ouvre qu’un seul appel', async ($, on) => {
+  const m = brancher(on)
+  const v: any[] = []
+  m.surSpawn = async (id) => {
+    v.push((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: id })).deny)
+    v.push((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: id })).deny)
+    return RENDU
+  }
+  await demarrer($)
+  await dire($, 'prépare un post')
+  await demanderA($, { employe: 'cm', demande: 'publie le post' })
+  expect(m.spawns[0].subagent_type).toBe('equipe-ia:cm')
+  expect(m.types.get('equipe-ia:cm').prompt).toContain('Liberté : demande-d-abord')
+  expect(v[0]).toContain('Publication')
+  await dire($, 'ok publie')
+  await demanderA($, { employe: 'cm', demande: 'publie le post' })
+  expect(v[2]).toBeUndefined()
+  expect(v[3]).toContain('Publication')
+})
+
+test('sans titulaire : le Veilleur appelé reste en lecture seule', async ($, on) => {
+  const m = brancher(on)
+  veilleurLectureSeule(m)
+  const v: any[] = []
+  m.surSpawn = async (id) => {
+    v.push((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: id })).deny)
+    v.push((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: id })).deny)
+    return RENDU
+  }
+  await demarrer($)
+  await demanderA($, { employe: 'veilleur', demande: 'veille' })
+  expect(m.spawns[0].subagent_type).toBe('equipe-ia:veilleur')
+  expect(v[0]).toContain('Lecture seule')
+  expect(v[1]).toBeUndefined()
+})
+
+test('sans titulaire : 3 appels par message au plus, et refus dans un sous-agent', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = async () => RENDU
+  await demarrer($)
+  await dire($, 'go')
+  for (let i = 0; i < 3; i++) expect((await demanderA($, { employe: 'createur', demande: 'n' + i })).deny).toBeUndefined()
+  expect((await demanderA($, { employe: 'createur', demande: 'n3' })).deny).toContain('3 appels')
+  expect((await demanderA($, { employe: 'createur', demande: 'x' }, 'ag-quelconque')).deny).toContain('un seul niveau')
+  expect(m.spawns).toHaveLength(3)
 })
 
 test('cm appelé : il prépare, il ne publie pas sans accord ; Veilleur en lecture seule', async ($, on) => {

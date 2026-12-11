@@ -2,7 +2,7 @@ import { EMPLOYES } from './equipe'
 import { boite, outilOffert } from './filtrage'
 
 export const MAX_APPELS = 3
-export const REFUS_NON_IDENTIFIE = 'Sous-agent non identifié pendant un appel à demander_a : refusé par prudence (il ne reçoit pas la liberté du titulaire).'
+export const REFUS_NON_IDENTIFIE = 'Sous-agent non identifié pendant un appel à demander_a : refusé par prudence (il ne reçoit pas la liberté de l’appelant).'
 export const REFUS_LIMITE = `demander_a : ${MAX_APPELS} appels par message atteints, finalise toi-même.`
 
 // `appelant` null : pas de titulaire, la session principale (Antoine) appelle.
@@ -35,7 +35,7 @@ export function outilsAppele(cle: string, outilsFiche: readonly string[], noms: 
 
 // Invite système du type d'agent : la section de réveil, puis les consignes (CLAUDE.md n'est pas chargé : la langue et le ton sont rappelés ici).
 export const promptSysteme = (section: string): string =>
-  `${section}\n\n---\nTu es appelé par un collègue pour un rendu : produis-le, puis réponds avec son texte final (liens et chemins des livrables inclus). N'appelle pas demander_a. Réponds en français, tutoie Antoine, sans emoji.`
+  `${section}\n\n---\nTu es appelé (par un collègue, ou par Antoine) pour un rendu : produis-le, puis réponds avec son texte final (liens et chemins des livrables inclus). N'appelle pas demander_a. Réponds en français, tutoie Antoine, sans emoji.`
 
 export const promptAppele = (o: { demandeur: string; demande: string; contexte: string }): string =>
   `${o.demandeur} te demande un rendu${o.contexte !== '' ? ` (contexte : ${o.contexte})` : ''} :\n${o.demande}`
