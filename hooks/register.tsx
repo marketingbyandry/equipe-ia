@@ -71,7 +71,7 @@ async function tenterAuto($: Dollar, texte: string, ancien: string | null): Prom
 
 // Initialisation du processus : au démarrage de la session, et à nouveau si le mod est rechargé en cours de session
 // (fichiers du mod modifiés, changement de branche) : l'état en mémoire (vault, projet, titulaire) repart alors à vide
-// et session.start ne repasse pas. Sans elle, demander_a répond « aucun employé en place » et les libertés ne s'appliquent plus.
+// et session.start ne repasse pas. Sans elle, demander_a appelle au nom d'Antoine au lieu du titulaire et les libertés ne s'appliquent plus.
 async function initialiser($: Dollar, cwd: string): Promise<void> {
   const home = (await $.env.get('HOME')) ?? ''
   // EQUIPE_VAULT : vault de rechange pour ce processus (bancs d'essai : les journaux réels restent intacts).

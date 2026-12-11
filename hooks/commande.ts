@@ -122,7 +122,7 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
         return depasse ? n : n + 1
       })
       if (depasse) return { deny: REFUS_LIMITE }
-      const nomDemandeur = employe(demandeur)?.nom ?? String(demandeur)
+      const nomDemandeur = employe(demandeur)?.nom ?? 'Antoine'
       const appele = employe(cle)!
       const courte = tronquer(demande.replace(/\s+/g, ' '), 60)
       $.ui.toast(`↪ ${nomDemandeur} demande à ${appele.nom} : ${courte}`)

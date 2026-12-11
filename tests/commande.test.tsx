@@ -142,11 +142,20 @@ test('soi-même, clé inconnue, sans titulaire : refusés', async ($, on) => {
   expect(m.spawns).toHaveLength(0)
 })
 
-test('sans titulaire : refusé', async ($, on) => {
+test('sans titulaire : la session principale (Antoine) peut appeler un employé, qui garde sa liberté et ses garde-fous', async ($, on) => {
   const m = brancher(on)
+  m.surSpawn = async () => RENDU
   await demarrer($)
-  expect((await demanderA($, { employe: 'createur', demande: 'x' })).deny).toContain('aucun employé')
-  expect(m.spawns).toHaveLength(0)
+  const r = await demanderA($, { employe: 'createur', demande: 'palette et logo' })
+  expect(r.deny).toBeUndefined()
+  expect(m.spawns).toHaveLength(1)
+  expect(m.spawns[0].prompt).toContain('Antoine te demande un rendu')
+  expect(m.toasts).toContain('↪ Antoine demande à Créateur : palette et logo')
+  expect(m.disque[note('Créateur')]!).toContain('rendu pour Antoine : palette et logo')
+  // Les autres refus restent : clé inconnue, demande vide ; s'appeler soi-même n'a pas de sens sans titulaire.
+  expect((await demanderA($, { employe: 'fantome', demande: 'x' })).deny).toContain('inconnu')
+  expect((await demanderA($, { employe: 'createur', demande: '' })).deny).toBeDefined()
+  expect(m.spawns).toHaveLength(1)
 })
 
 test('cm appelé : il prépare, il ne publie pas sans accord ; Veilleur en lecture seule', async ($, on) => {
