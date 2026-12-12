@@ -10,7 +10,7 @@ import { ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepen
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
-import { PANNEAU, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, identifierSousAgent, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, identifierSousAgent, releverAgents, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, rendreAppel } from './commande'
 import { enregistrerPanneau } from './panneau'
@@ -77,7 +77,8 @@ async function initialiser($: Dollar, cwd: string): Promise<void> {
   const vault = (await $.env.get('EQUIPE_VAULT')) || proc.vaultOption
   proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
   proc.aPrevenu = false
-  proc.projet = nomProjet(cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
+  proc.releve = (await $.env.get('EQUIPE_RELEVE_AGENTS')) === '1'
+  proc.projet =nomProjet(cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
   await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
   await $.tool.register(SPEC_OUTIL)
   await enregistrerEquipe($)
@@ -200,6 +201,7 @@ export const register: Register = (on, options) => {
     } catch (err) {
       log($, 'reinit', err)
     }
+    await releverAgents($, `tool.call ${e.tool} ${e.agentId ?? 'principal'}`).catch((err) => log($, 'relevé', err))
     let sortant = e
     let cible: string | null = null
     let description = ''
@@ -294,6 +296,7 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.complete', async ($, e, next) => {
+    await releverAgents($, `turn.complete ${e.agentId ?? 'principal'}`).catch((err) => log($, 'relevé', err))
     // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte ; celui d'un employé appelé rend son travail à demander_a.
     if (e.agentId !== undefined) {
       if (proc.appeles.size > 0) await rendreAppel($, e.agentId, e.answer).catch((err) => log($, 'turn.complete/appel', err))

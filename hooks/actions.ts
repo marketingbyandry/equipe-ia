@@ -48,6 +48,8 @@ export const proc = {
   // Sous-agents dont le rendu n'est plus attendu : tout leur est refusé.
   expires: new Set<string>(),
   numero: 0,
+  // EQUIPE_RELEVE_AGENTS=1 : la liste des agents va dans le journal debug à chaque appel d'outil et fin de tour (essai réel de la garde de liberté).
+  releve: false,
   // Option `vault` du mod, posée par register (relue par l'initialisation, y compris après un rechargement).
   vaultOption: '~/Documents/Obsidian Vault',
   // Rendus attendus (par id de sous-agent), et rendus arrivés avant l'attente.
@@ -127,6 +129,12 @@ export async function identifierSousAgent($: Dollar, agentId: string | undefined
   // peut être un appelé pas encore identifié : refusé, il n'hérite pas de la liberté de l'appelant.
   if (proc.appeles.size > 0 && (info === undefined || info.spawnedBy !== undefined)) return { cle: null, refus: REFUS_NON_IDENTIFIE }
   return { cle: null }
+}
+
+export async function releverAgents($: Dollar, ou: string): Promise<void> {
+  if (!proc.releve) return
+  const liste = (await $.agent.list()).map((a) => ({ id: a.id, type: a.type, spawnedBy: a.spawnedBy, parentId: a.parentId }))
+  $.ui.log(`equipe-ia: relevé ${ou} ${JSON.stringify(liste)}`, { to: 'debug' })
 }
 
 export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())

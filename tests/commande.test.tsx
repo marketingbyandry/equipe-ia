@@ -511,6 +511,17 @@ test('pendant un appel, un appel d’outil d’un sous-agent lit la liste des ag
   expect(lectures).toBe(1)
 })
 
+test('EQUIPE_RELEVE_AGENTS=1 : la liste des agents (id, type, spawnedBy, parentId) va dans le journal debug', async ($, on) => {
+  const m = brancher(on)
+  m.env.EQUIPE_RELEVE_AGENTS = '1'
+  m.agents.push(explore(), { id: 'ag-fork', description: 'skill en fork', type: 'general-purpose', status: 'running', kind: 'local_agent', spawnedBy: 'equipe-ia', parentId: 'ag-explore' })
+  await demarrer($)
+  await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })
+  const releve = m.logs.find((l) => l.includes('relevé tool.call Read ag-explore'))
+  expect(releve).toContain('{"id":"ag-explore","type":"Explore"}')
+  expect(releve).toContain('{"id":"ag-fork","type":"general-purpose","spawnedBy":"equipe-ia","parentId":"ag-explore"}')
+})
+
 const POST = { tool: 'mcp__buffer__create_post', text: 'x' } as const
 
 // Appel à demander_a qui ne rend rien : passé 5 s, l'outil rend la main et l'appel (ag1) reste en cours.
