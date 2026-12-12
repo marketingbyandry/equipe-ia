@@ -495,6 +495,22 @@ test('titulaire en lecture seule : pendant un appel, un sous-agent lancé par l�
   expect(v[1]).toBeUndefined()
 })
 
+test('pendant un appel, un appel d’outil d’un sous-agent lit la liste des agents une seule fois', async ($, on) => {
+  const m = brancher(on)
+  m.agents.push(explore())
+  let lectures = -1
+  m.surSpawn = async () => {
+    const avant = m.listes
+    await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })
+    lectures = m.listes - avant
+    return RENDU
+  }
+  await demarrer($)
+  await dire($, 'go')
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(lectures).toBe(1)
+})
+
 const POST = { tool: 'mcp__buffer__create_post', text: 'x' } as const
 
 // Appel à demander_a qui ne rend rien : passé 5 s, l'outil rend la main et l'appel (ag1) reste en cours.

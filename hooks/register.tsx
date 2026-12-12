@@ -10,9 +10,8 @@ import { ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepen
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
-import { PANNEAU, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, lanceParAgent, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, identifierSousAgent, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
-import { REFUS_NON_IDENTIFIE } from '../src/commande'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, rendreAppel } from './commande'
 import { enregistrerPanneau } from './panneau'
 
@@ -208,9 +207,9 @@ export const register: Register = (on, options) => {
     try {
       if (e.agentId !== undefined && proc.expires.has(e.agentId)) return { deny: "Cet employé appelé n'est plus attendu (délai dépassé) : aucune action permise." }
       // Un sous-agent appelé par demander_a agit sous la liberté de l'appelé (la plus stricte de la table et de sa fiche), pas du titulaire.
-      const cleDeLAppele = (await cleAppele($, e.agentId)) ?? undefined
-      // Pendant un appel, un sous-agent qui n'est relié ni à demander_a ni à l'outil Agent peut être un appelé pas encore identifié : refusé, il n'hérite pas de la liberté de l'appelant.
-      if (e.agentId !== undefined && cleDeLAppele === undefined && proc.appeles.size > 0 && !(await lanceParAgent($, e.agentId))) return { deny: REFUS_NON_IDENTIFIE }
+      const sousAgent = await identifierSousAgent($, e.agentId)
+      if (sousAgent.refus !== undefined) return { deny: sousAgent.refus }
+      const cleDeLAppele = sousAgent.cle ?? undefined
       const emp = employe(cleDeLAppele ?? (await read($, titulaire)))
       const effective = (cleDeLAppele !== undefined && emp ? plusStricte(plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte), proc.planchers.get(e.agentId!) ?? 'autonome') : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
       const outil: string = e.tool

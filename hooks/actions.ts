@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Boite, Combo, Demande } from '../types'
+import { REFUS_NON_IDENTIFIE } from '../src/commande'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
@@ -106,25 +107,24 @@ export function purgerAttentes(): void {
   proc.arrivees.clear()
 }
 
-// Employé appelé dont `agentId` est le sous-agent (null : pas un des nôtres) ; le moteur ne donne l'id qu'à la fin, la liste des agents le relie à la description unique de l'appel.
-// Lève si la liste est illisible : l'appelant refuse alors, il ne laisse pas passer.
-export async function cleAppele($: Dollar, agentId: string | undefined): Promise<string | null> {
-  if (agentId === undefined) return null
+// Ce que la garde de liberté sait de `agentId`, en une seule lecture de la liste des agents : la clé de l'employé appelé qu'il est (null : pas un des nôtres), ou le refus qui le vise.
+// Le moteur ne donne l'id qu'à la fin, la liste des agents le relie à la description unique de l'appel. Lève si la liste est illisible : l'appelant refuse alors, il ne laisse pas passer.
+export async function identifierSousAgent($: Dollar, agentId: string | undefined): Promise<{ cle: string | null; refus?: string }> {
+  if (agentId === undefined) return { cle: null }
   const connu = proc.agents.get(agentId)
-  if (connu !== undefined) return connu
-  if (proc.appeles.size === 0) return null
+  if (connu !== undefined) return { cle: connu }
+  if (proc.appeles.size === 0) return { cle: null }
   const info = (await $.agent.list()).find((a) => a.id === agentId)
   const appel = info && proc.appeles.get(info.description)
-  if (appel === undefined) return null
-  proc.agents.set(agentId, appel.cle)
-  proc.planchers.set(agentId, appel.plancher)
-  return appel.cle
-}
-
-// Sous-agent lancé par l'outil Agent (`spawnedBy` absent : le modèle ou Antoine ; demander_a passe par $.agent.spawn), hors enfant d'un appelé.
-export async function lanceParAgent($: Dollar, agentId: string): Promise<boolean> {
-  const info = (await $.agent.list()).find((a) => a.id === agentId)
-  return info !== undefined && info.spawnedBy === undefined && (info.parentId === undefined || !proc.agents.has(info.parentId))
+  if (appel !== undefined) {
+    proc.agents.set(agentId, appel.cle)
+    proc.planchers.set(agentId, appel.plancher)
+    return { cle: appel.cle }
+  }
+  // Pendant un appel, un sous-agent qui n'est pas lancé par l'outil Agent (`spawnedBy` absent : le modèle ou Antoine ; demander_a passe par $.agent.spawn), ou l'enfant d'un appelé,
+  // peut être un appelé pas encore identifié : refusé, il n'hérite pas de la liberté de l'appelant.
+  const parAgent = info !== undefined && info.spawnedBy === undefined && (info.parentId === undefined || !proc.agents.has(info.parentId))
+  return parAgent ? { cle: null } : { cle: null, refus: REFUS_NON_IDENTIFIE }
 }
 
 export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())

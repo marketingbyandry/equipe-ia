@@ -35,6 +35,8 @@ export type Moteur = {
   surSpawn?: (id: string, spawn: any) => Promise<string | void> | string | void
   agents: any[]
   agentsEnPanne?: boolean
+  // Lectures de la liste des agents (`agent.list`).
+  listes: number
   horloge: ReturnType<typeof mock.clock>
   outilsDeclares: any[]
   // Types d'agents enregistrés par le mod (nom complet -> spec) et noms des outils que `tool.list` rend.
@@ -44,7 +46,7 @@ export type Moteur = {
 
 // Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
 export function brancher(on: any): Moteur {
-  const m: Moteur = { disque: {}, store: new Map(), env: {}, statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], outilsDeclares: [], types: new Map(), outilsListe: [], horloge: mock.clock(on) }
+  const m: Moteur = { disque: {}, store: new Map(), env: {}, statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], listes: 0, outilsDeclares: [], types: new Map(), outilsListe: [], horloge: mock.clock(on) }
   for (const e of EMPLOYES) m.disque[note(e.nom)] = fiche(e)
   on('fs.exists', (_: any, e: any) => ({ value: e.path in m.disque }))
   on('fs.read', (_: any, e: any) => {
@@ -127,6 +129,7 @@ export function brancher(on: any): Moteur {
   })
   on('tool.list', () => ({ value: m.outilsListe.map((name) => ({ name, description: '', mcp: name.startsWith('mcp__') })) }))
   on('agent.list', () => {
+    m.listes++
     if (m.agentsEnPanne) throw new Error('liste illisible')
     return { value: m.agents }
   })
