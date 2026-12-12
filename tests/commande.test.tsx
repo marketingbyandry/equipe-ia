@@ -134,7 +134,7 @@ test('au plus 3 appels par message, le 4e refusé ; un nouveau message remet à 
   expect((await demanderA($, { employe: 'createur', demande: 'n4' })).deny).toBeUndefined()
 })
 
-test('soi-même, clé inconnue, sans titulaire : refusés', async ($, on) => {
+test('soi-même, clé inconnue, demande vide : refusés (avec un titulaire)', async ($, on) => {
   const m = await demarrerCommande($, on)
   expect((await demanderA($, { employe: 'builder', demande: 'x' })).deny).toContain('toi-même')
   expect((await demanderA($, { employe: 'fantome', demande: 'x' })).deny).toContain('inconnu')
@@ -142,11 +142,67 @@ test('soi-même, clé inconnue, sans titulaire : refusés', async ($, on) => {
   expect(m.spawns).toHaveLength(0)
 })
 
-test('sans titulaire : refusé', async ($, on) => {
+test('sans titulaire : la session principale (Antoine) peut appeler un employé, qui garde sa liberté et ses garde-fous', async ($, on) => {
   const m = brancher(on)
+  m.surSpawn = async () => RENDU
   await demarrer($)
-  expect((await demanderA($, { employe: 'createur', demande: 'x' })).deny).toContain('aucun employé')
-  expect(m.spawns).toHaveLength(0)
+  const r = await demanderA($, { employe: 'createur', demande: 'palette et logo' })
+  expect(r.deny).toBeUndefined()
+  expect(m.spawns).toHaveLength(1)
+  expect(m.spawns[0].prompt).toContain('Antoine te demande un rendu')
+  expect(m.toasts).toContain('↪ Antoine demande à Créateur : palette et logo')
+  expect(m.disque[note('Créateur')]!).toContain('rendu pour Antoine : palette et logo')
+  // Les autres refus restent : clé inconnue, demande vide ; s'appeler soi-même n'a pas de sens sans titulaire.
+  expect((await demanderA($, { employe: 'fantome', demande: 'x' })).deny).toContain('inconnu')
+  expect((await demanderA($, { employe: 'createur', demande: '' })).deny).toBeDefined()
+  expect(m.spawns).toHaveLength(1)
+})
+
+test('sans titulaire : le CM appelé reste en demande-d-abord, « ok publie » n’ouvre qu’un seul appel', async ($, on) => {
+  const m = brancher(on)
+  const v: any[] = []
+  m.surSpawn = async (id) => {
+    v.push((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: id })).deny)
+    v.push((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: id })).deny)
+    return RENDU
+  }
+  await demarrer($)
+  await dire($, 'prépare un post')
+  await demanderA($, { employe: 'cm', demande: 'publie le post' })
+  expect(m.spawns[0].subagent_type).toBe('equipe-ia:cm')
+  expect(m.types.get('equipe-ia:cm').prompt).toContain('Liberté : demande-d-abord')
+  expect(v[0]).toContain('Publication')
+  await dire($, 'ok publie')
+  await demanderA($, { employe: 'cm', demande: 'publie le post' })
+  expect(v[2]).toBeUndefined()
+  expect(v[3]).toContain('Publication')
+})
+
+test('sans titulaire : le Veilleur appelé reste en lecture seule', async ($, on) => {
+  const m = brancher(on)
+  veilleurLectureSeule(m)
+  const v: any[] = []
+  m.surSpawn = async (id) => {
+    v.push((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: id })).deny)
+    v.push((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: id })).deny)
+    return RENDU
+  }
+  await demarrer($)
+  await demanderA($, { employe: 'veilleur', demande: 'veille' })
+  expect(m.spawns[0].subagent_type).toBe('equipe-ia:veilleur')
+  expect(v[0]).toContain('Lecture seule')
+  expect(v[1]).toBeUndefined()
+})
+
+test('sans titulaire : 3 appels par message au plus, et refus dans un sous-agent', async ($, on) => {
+  const m = brancher(on)
+  m.surSpawn = async () => RENDU
+  await demarrer($)
+  await dire($, 'go')
+  for (let i = 0; i < 3; i++) expect((await demanderA($, { employe: 'createur', demande: 'n' + i })).deny).toBeUndefined()
+  expect((await demanderA($, { employe: 'createur', demande: 'n3' })).deny).toContain('3 appels')
+  expect((await demanderA($, { employe: 'createur', demande: 'x' }, 'ag-quelconque')).deny).toContain('un seul niveau')
+  expect(m.spawns).toHaveLength(3)
 })
 
 test('cm appelé : il prépare, il ne publie pas sans accord ; Veilleur en lecture seule', async ($, on) => {
@@ -364,6 +420,180 @@ test('un sous-agent non identifié né pendant un appel en cours est refusé (pa
   })
   await demanderA($, { employe: 'createur', demande: 'palette' })
   expect(verdict).toContain('non identifié')
+})
+
+// Lancé par le modèle avec l'outil Agent : le moteur ne pose pas de `spawnedBy`.
+const explore = () => ({ id: 'ag-explore', description: 'Explore repo', type: 'Explore', status: 'running', kind: 'local_agent' })
+
+test('sans titulaire : un sous-agent lancé par l’outil Agent est permis avant et pendant l’appel ; un inconnu reste refusé', async ($, on) => {
+  const m = brancher(on)
+  m.agents.push(explore(), { id: 'ag-plugin', description: 'tâche', type: 'general-purpose', status: 'running', kind: 'local_agent', spawnedBy: 'autre-plugin' })
+  const v: any[] = []
+  m.surSpawn = async () => {
+    for (const agentId of ['ag-explore', 'ag-etranger', 'ag-plugin']) v.push((await $.tool.call({ tool: 'Read', file_path: '/x', agentId })).deny)
+    return RENDU
+  }
+  await demarrer($)
+  await dire($, 'go')
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })).deny).toBeUndefined()
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(v[0]).toBeUndefined()
+  // Absent de la liste, ou lancé par un autre plugin : on ne le relie ni à l'appel ni à l'outil Agent.
+  expect(v[1]).toContain('non identifié')
+  expect(v[2]).toContain('non identifié')
+})
+
+test('sans titulaire, rendu lent : après la fin du tour et un nouveau message, un sous-agent lancé par l’outil Agent est permis ; l’appelé détaché garde ses garde-fous', async ($, on) => {
+  const m = brancher(on)
+  let finir: (r: string) => void = () => undefined
+  m.surSpawn = () => new Promise<string>((ok) => (finir = ok))
+  await demarrer($)
+  await dire($, 'go')
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(5001)
+  const r = await appel
+  expect(r.text ?? r.result).toContain('travaille encore')
+  await reponse($, 'je continue')
+  await dire($, 'lance un Explore')
+  m.agents.push(explore())
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })).deny).toBeUndefined()
+  await m.horloge.advance(9 * 60 * 1000)
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Agent', subagent_type: 'Explore', description: 'x', prompt: 'x', agentId: 'ag1' })).deny).toContain('Un seul niveau')
+  finir(RENDU)
+  await m.horloge.settle()
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })).deny).toBeUndefined()
+})
+
+test('pendant un appel, un sous-agent lancé depuis l’appelé (skill en fork) reste refusé', async ($, on) => {
+  const m = brancher(on)
+  let verdict: any
+  m.surSpawn = async (id) => {
+    // L'appelé passe d'abord par un outil (le Skill qui ouvre le fork) : il est alors identifié.
+    await $.tool.call({ tool: 'Skill', skill: 'x', agentId: id })
+    m.agents.push({ id: 'ag-petit', description: 'skill en fork', type: 'general-purpose', status: 'running', kind: 'local_agent', parentId: id })
+    verdict = (await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-petit' })).deny
+    return RENDU
+  }
+  await demarrer($)
+  await dire($, 'go')
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(verdict).toContain('lancé depuis un employé appelé')
+})
+
+test('titulaire en lecture seule : pendant un appel, un sous-agent lancé par l’outil Agent garde la liberté du titulaire', async ($, on) => {
+  const v: any[] = []
+  await demarrerCommande($, on, 'veilleur', async () => {
+    v.push((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: 'ag-explore' })).deny)
+    v.push((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })).deny)
+  }, (m) => {
+    veilleurLectureSeule(m)
+    m.agents.push(explore())
+  })
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(v[0]).toContain('Lecture seule')
+  expect(v[1]).toBeUndefined()
+})
+
+test('pendant un appel, un appel d’outil d’un sous-agent lit la liste des agents une seule fois', async ($, on) => {
+  const m = brancher(on)
+  m.agents.push(explore())
+  let lectures = -1
+  m.surSpawn = async () => {
+    const avant = m.listes
+    await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })
+    lectures = m.listes - avant
+    return RENDU
+  }
+  await demarrer($)
+  await dire($, 'go')
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(lectures).toBe(1)
+})
+
+test('EQUIPE_RELEVE_AGENTS=1 : la liste des agents (id, type, spawnedBy, parentId) va dans le journal debug', async ($, on) => {
+  const m = brancher(on)
+  m.env.EQUIPE_RELEVE_AGENTS = '1'
+  m.agents.push(explore(), { id: 'ag-fork', description: 'skill en fork', type: 'general-purpose', status: 'running', kind: 'local_agent', spawnedBy: 'equipe-ia', parentId: 'ag-explore' })
+  await demarrer($)
+  await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })
+  const releve = m.logs.find((l) => l.includes('relevé tool.call Read ag-explore'))
+  expect(releve).toContain('{"id":"ag-explore","type":"Explore"}')
+  expect(releve).toContain('{"id":"ag-fork","type":"general-purpose","spawnedBy":"equipe-ia","parentId":"ag-explore"}')
+})
+
+const POST = { tool: 'mcp__buffer__create_post', text: 'x' } as const
+
+// Appel à demander_a qui ne rend rien : passé 5 s, l'outil rend la main et l'appel (ag1) reste en cours.
+async function appelLent($: any, on: any, titulaire: string, employe: string, preparer: (m: any) => void = () => undefined) {
+  const m = brancher(on)
+  preparer(m)
+  m.surSpawn = () => new Promise<string>(() => undefined)
+  await demarrer($)
+  await dire($, '@' + titulaire + ' travaille')
+  const appel = demanderA($, { employe, demande: 'palette' })
+  await m.horloge.advance(5001)
+  await appel
+  return m
+}
+
+test('titulaire en demande-d-abord (cm) : pendant un appel, l’Explore attend l’accord du cm, distinct de celui de l’appelé', async ($, on) => {
+  await appelLent($, on, 'cm', 'createur', (m) => m.agents.push(explore()))
+  const v: any[] = []
+  v.push((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny)
+  await dire($, 'ok publie')
+  v.push((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny)
+  v.push((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny)
+  v.push((await $.tool.call({ ...POST, agentId: 'ag1' })).deny)
+  v.push((await $.tool.call({ tool: 'mcp__claude_ai_Gmail__send_message', agentId: 'ag-explore' })).deny)
+  expect(v[0]).toContain('Publication à valider')
+  expect(v[1]).toBeUndefined()
+  expect(v[2]).toContain('Publication à valider')
+  expect(v[3]).toContain('Publication')
+  expect(v[4]).toContain('Envoi à valider')
+})
+
+test('un Explore qui appelle demander_a pendant un appel est refusé (un seul niveau) sans consommer la limite de 3', async ($, on) => {
+  const m = await appelLent($, on, 'builder', 'createur', (m) => m.agents.push(explore()))
+  expect((await demanderA($, { employe: 'plume', demande: 'x' }, 'ag-explore')).deny).toContain('un seul niveau')
+  for (const demande of ['a', 'b']) {
+    const appel = demanderA($, { employe: 'plume', demande })
+    await m.horloge.advance(5001)
+    expect((await appel).deny).toBeUndefined()
+  }
+  expect((await demanderA($, { employe: 'plume', demande: 'c' })).deny).toContain('3 appels')
+  expect(m.spawns).toHaveLength(3)
+})
+
+test('l’enfant d’un appelé (fork du Veilleur en lecture seule) est refusé pendant l’appel et encore après le délai dépassé', async ($, on) => {
+  const m = await appelLent($, on, 'builder', 'veilleur', veilleurLectureSeule)
+  m.agents.push(explore(), { id: 'ag-fork', description: 'skill en fork', type: 'general-purpose', status: 'running', kind: 'local_agent', parentId: 'ag1' })
+  const ecrire = (agentId: string) => $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId })
+  expect((await ecrire('ag-fork')).deny).toContain('lancé depuis un employé appelé')
+  await m.horloge.advance(10 * 60 * 1000)
+  expect((await ecrire('ag-fork')).deny).toContain('lancé depuis un employé appelé')
+  expect((await ecrire('ag1')).deny).toContain('plus attendu')
+  // Hors appel, un agent lancé par l'outil Agent garde la liberté du titulaire (Builder, autonome).
+  expect((await ecrire('ag-explore')).deny).toBeUndefined()
+})
+
+test('un appelé dont la description a été réécrite (spawnedBy equipe-ia, non relié) est refusé, pas la liberté du titulaire', async ($, on) => {
+  await appelLent($, on, 'builder', 'createur', (m) => m.agents.push({ id: 'ag-reecrit', description: '[x] autre description', type: 'equipe-ia:createur', status: 'running', kind: 'local_agent', spawnedBy: 'equipe-ia' }))
+  expect((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: 'ag-reecrit' })).deny).toContain('non identifié')
+})
+
+test('sans titulaire, rien n’est contrôlé pour l’Explore : il publie pendant l’appel comme hors appel ; l’appelé attend l’accord', async ($, on) => {
+  const m = brancher(on)
+  m.agents.push(explore())
+  m.surSpawn = () => new Promise<string>(() => undefined)
+  await demarrer($)
+  await dire($, 'go')
+  expect((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny).toBeUndefined()
+  const appel = demanderA($, { employe: 'cm', demande: 'post' })
+  await m.horloge.advance(5001)
+  await appel
+  expect((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny).toBeUndefined()
+  expect((await $.tool.call({ ...POST, agentId: 'ag1' })).deny).toContain('Publication')
 })
 
 test('délégation : le sous-agent reçoit la liberté la plus stricte entre l’appelant et l’appelé', async ($, on) => {

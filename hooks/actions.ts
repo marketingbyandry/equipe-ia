@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Boite, Combo, Demande } from '../types'
+import { REFUS_ENFANT_APPELE, REFUS_NON_IDENTIFIE } from '../src/commande'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
@@ -47,6 +48,8 @@ export const proc = {
   // Sous-agents dont le rendu n'est plus attendu : tout leur est refusé.
   expires: new Set<string>(),
   numero: 0,
+  // EQUIPE_RELEVE_AGENTS=1 : la liste des agents va dans le journal debug à chaque appel d'outil et fin de tour (essai réel de la garde de liberté).
+  releve: false,
   // Option `vault` du mod, posée par register (relue par l'initialisation, y compris après un rechargement).
   vaultOption: '~/Documents/Obsidian Vault',
   // Rendus attendus (par id de sous-agent), et rendus arrivés avant l'attente.
@@ -106,19 +109,32 @@ export function purgerAttentes(): void {
   proc.arrivees.clear()
 }
 
-// Employé appelé dont `agentId` est le sous-agent (null : pas un des nôtres) ; le moteur ne donne l'id qu'à la fin, la liste des agents le relie à la description unique de l'appel.
-// Lève si la liste est illisible : l'appelant refuse alors, il ne laisse pas passer.
-export async function cleAppele($: Dollar, agentId: string | undefined): Promise<string | null> {
-  if (agentId === undefined) return null
+// Ce que la garde de liberté sait de `agentId`, en une seule lecture de la liste des agents : la clé de l'employé appelé qu'il est (null : pas un des nôtres), ou le refus qui le vise.
+// Le moteur ne donne l'id qu'à la fin, la liste des agents le relie à la description unique de l'appel. Lève si la liste est illisible : l'appelant refuse alors, il ne laisse pas passer.
+export async function identifierSousAgent($: Dollar, agentId: string | undefined): Promise<{ cle: string | null; refus?: string }> {
+  if (agentId === undefined) return { cle: null }
   const connu = proc.agents.get(agentId)
-  if (connu !== undefined) return connu
-  if (proc.appeles.size === 0) return null
+  if (connu !== undefined) return { cle: connu }
+  if (proc.appeles.size === 0 && proc.agents.size === 0) return { cle: null }
   const info = (await $.agent.list()).find((a) => a.id === agentId)
   const appel = info && proc.appeles.get(info.description)
-  if (appel === undefined) return null
-  proc.agents.set(agentId, appel.cle)
-  proc.planchers.set(agentId, appel.plancher)
-  return appel.cle
+  if (appel !== undefined) {
+    proc.agents.set(agentId, appel.cle)
+    proc.planchers.set(agentId, appel.plancher)
+    return { cle: appel.cle }
+  }
+  // Un seul niveau : l'enfant d'un appelé (skill en fork) n'agit pas, que l'appel soit en cours, fini ou expiré.
+  if (info?.parentId !== undefined && (proc.agents.has(info.parentId) || proc.expires.has(info.parentId))) return { cle: null, refus: REFUS_ENFANT_APPELE }
+  // Pendant un appel, un sous-agent qui n'est pas lancé par l'outil Agent (`spawnedBy` absent : le modèle ou Antoine ; demander_a passe par $.agent.spawn)
+  // peut être un appelé pas encore identifié : refusé, il n'hérite pas de la liberté de l'appelant.
+  if (proc.appeles.size > 0 && (info === undefined || info.spawnedBy !== undefined)) return { cle: null, refus: REFUS_NON_IDENTIFIE }
+  return { cle: null }
+}
+
+export async function releverAgents($: Dollar, ou: string): Promise<void> {
+  if (!proc.releve) return
+  const liste = (await $.agent.list()).map((a) => ({ id: a.id, type: a.type, spawnedBy: a.spawnedBy, parentId: a.parentId }))
+  $.ui.log(`equipe-ia: relevé ${ou} ${JSON.stringify(liste)}`, { to: 'debug' })
 }
 
 export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())

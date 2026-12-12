@@ -10,9 +10,8 @@ import { ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepen
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
-import { PANNEAU, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, identifierSousAgent, releverAgents, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
-import { REFUS_NON_IDENTIFIE } from '../src/commande'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, rendreAppel } from './commande'
 import { enregistrerPanneau } from './panneau'
 
@@ -71,14 +70,15 @@ async function tenterAuto($: Dollar, texte: string, ancien: string | null): Prom
 
 // Initialisation du processus : au démarrage de la session, et à nouveau si le mod est rechargé en cours de session
 // (fichiers du mod modifiés, changement de branche) : l'état en mémoire (vault, projet, titulaire) repart alors à vide
-// et session.start ne repasse pas. Sans elle, demander_a répond « aucun employé en place » et les libertés ne s'appliquent plus.
+// et session.start ne repasse pas. Sans elle, demander_a appelle au nom d'Antoine au lieu du titulaire et les libertés ne s'appliquent plus.
 async function initialiser($: Dollar, cwd: string): Promise<void> {
   const home = (await $.env.get('HOME')) ?? ''
   // EQUIPE_VAULT : vault de rechange pour ce processus (bancs d'essai : les journaux réels restent intacts).
   const vault = (await $.env.get('EQUIPE_VAULT')) || proc.vaultOption
   proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
   proc.aPrevenu = false
-  proc.projet = nomProjet(cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
+  proc.releve = (await $.env.get('EQUIPE_RELEVE_AGENTS')) === '1'
+  proc.projet =nomProjet(cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
   await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
   await $.tool.register(SPEC_OUTIL)
   await enregistrerEquipe($)
@@ -201,6 +201,7 @@ export const register: Register = (on, options) => {
     } catch (err) {
       log($, 'reinit', err)
     }
+    await releverAgents($, `tool.call ${e.tool} ${e.agentId ?? 'principal'}`).catch((err) => log($, 'relevé', err))
     let sortant = e
     let cible: string | null = null
     let description = ''
@@ -208,9 +209,9 @@ export const register: Register = (on, options) => {
     try {
       if (e.agentId !== undefined && proc.expires.has(e.agentId)) return { deny: "Cet employé appelé n'est plus attendu (délai dépassé) : aucune action permise." }
       // Un sous-agent appelé par demander_a agit sous la liberté de l'appelé (la plus stricte de la table et de sa fiche), pas du titulaire.
-      const cleDeLAppele = (await cleAppele($, e.agentId)) ?? undefined
-      // Un sous-agent qu'on ne sait pas relier à un appel, né pendant un appel en cours, n'hérite pas de la liberté du titulaire.
-      if (e.agentId !== undefined && cleDeLAppele === undefined && proc.appeles.size > 0) return { deny: REFUS_NON_IDENTIFIE }
+      const sousAgent = await identifierSousAgent($, e.agentId)
+      if (sousAgent.refus !== undefined) return { deny: sousAgent.refus }
+      const cleDeLAppele = sousAgent.cle ?? undefined
       const emp = employe(cleDeLAppele ?? (await read($, titulaire)))
       const effective = (cleDeLAppele !== undefined && emp ? plusStricte(plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte), proc.planchers.get(e.agentId!) ?? 'autonome') : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
       const outil: string = e.tool
@@ -295,6 +296,7 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.complete', async ($, e, next) => {
+    await releverAgents($, `turn.complete ${e.agentId ?? 'principal'}`).catch((err) => log($, 'relevé', err))
     // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte ; celui d'un employé appelé rend son travail à demander_a.
     if (e.agentId !== undefined) {
       if (proc.appeles.size > 0) await rendreAppel($, e.agentId, e.answer).catch((err) => log($, 'turn.complete/appel', err))
