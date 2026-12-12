@@ -3,6 +3,7 @@ import { boite, outilOffert } from './filtrage'
 
 export const MAX_APPELS = 3
 export const REFUS_NON_IDENTIFIE = 'Sous-agent non identifié pendant un appel à demander_a : refusé par prudence (il ne reçoit pas la liberté de l’appelant).'
+export const REFUS_ENFANT_APPELE = 'Un seul niveau : un sous-agent lancé depuis un employé appelé n’a aucune action permise.'
 export const REFUS_LIMITE = `demander_a : ${MAX_APPELS} appels par message atteints, finalise toi-même.`
 
 // `appelant` null : pas de titulaire, la session principale (Antoine) appelle.

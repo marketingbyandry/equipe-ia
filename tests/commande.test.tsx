@@ -478,7 +478,7 @@ test('pendant un appel, un sous-agent lancé depuis l’appelé (skill en fork) 
   await demarrer($)
   await dire($, 'go')
   await demanderA($, { employe: 'createur', demande: 'palette' })
-  expect(verdict).toContain('non identifié')
+  expect(verdict).toContain('lancé depuis un employé appelé')
 })
 
 test('titulaire en lecture seule : pendant un appel, un sous-agent lancé par l’outil Agent garde la liberté du titulaire', async ($, on) => {
@@ -552,6 +552,18 @@ test('un Explore qui appelle demander_a pendant un appel est refusé (un seul ni
   }
   expect((await demanderA($, { employe: 'plume', demande: 'c' })).deny).toContain('3 appels')
   expect(m.spawns).toHaveLength(3)
+})
+
+test('l’enfant d’un appelé (fork du Veilleur en lecture seule) est refusé pendant l’appel et encore après le délai dépassé', async ($, on) => {
+  const m = await appelLent($, on, 'builder', 'veilleur', veilleurLectureSeule)
+  m.agents.push(explore(), { id: 'ag-fork', description: 'skill en fork', type: 'general-purpose', status: 'running', kind: 'local_agent', parentId: 'ag1' })
+  const ecrire = (agentId: string) => $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId })
+  expect((await ecrire('ag-fork')).deny).toContain('lancé depuis un employé appelé')
+  await m.horloge.advance(10 * 60 * 1000)
+  expect((await ecrire('ag-fork')).deny).toContain('lancé depuis un employé appelé')
+  expect((await ecrire('ag1')).deny).toContain('plus attendu')
+  // Hors appel, un agent lancé par l'outil Agent garde la liberté du titulaire (Builder, autonome).
+  expect((await ecrire('ag-explore')).deny).toBeUndefined()
 })
 
 test('un appelé dont la description a été réécrite (spawnedBy equipe-ia, non relié) est refusé, pas la liberté du titulaire', async ($, on) => {

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Boite, Combo, Demande } from '../types'
-import { REFUS_NON_IDENTIFIE } from '../src/commande'
+import { REFUS_ENFANT_APPELE, REFUS_NON_IDENTIFIE } from '../src/commande'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
@@ -113,7 +113,7 @@ export async function identifierSousAgent($: Dollar, agentId: string | undefined
   if (agentId === undefined) return { cle: null }
   const connu = proc.agents.get(agentId)
   if (connu !== undefined) return { cle: connu }
-  if (proc.appeles.size === 0) return { cle: null }
+  if (proc.appeles.size === 0 && proc.agents.size === 0) return { cle: null }
   const info = (await $.agent.list()).find((a) => a.id === agentId)
   const appel = info && proc.appeles.get(info.description)
   if (appel !== undefined) {
@@ -121,10 +121,12 @@ export async function identifierSousAgent($: Dollar, agentId: string | undefined
     proc.planchers.set(agentId, appel.plancher)
     return { cle: appel.cle }
   }
-  // Pendant un appel, un sous-agent qui n'est pas lancé par l'outil Agent (`spawnedBy` absent : le modèle ou Antoine ; demander_a passe par $.agent.spawn), ou l'enfant d'un appelé,
+  // Un seul niveau : l'enfant d'un appelé (skill en fork) n'agit pas, que l'appel soit en cours, fini ou expiré.
+  if (info?.parentId !== undefined && (proc.agents.has(info.parentId) || proc.expires.has(info.parentId))) return { cle: null, refus: REFUS_ENFANT_APPELE }
+  // Pendant un appel, un sous-agent qui n'est pas lancé par l'outil Agent (`spawnedBy` absent : le modèle ou Antoine ; demander_a passe par $.agent.spawn)
   // peut être un appelé pas encore identifié : refusé, il n'hérite pas de la liberté de l'appelant.
-  const parAgent = info !== undefined && info.spawnedBy === undefined && (info.parentId === undefined || !proc.agents.has(info.parentId))
-  return parAgent ? { cle: null } : { cle: null, refus: REFUS_NON_IDENTIFIE }
+  if (proc.appeles.size > 0 && (info === undefined || info.spawnedBy !== undefined)) return { cle: null, refus: REFUS_NON_IDENTIFIE }
+  return { cle: null }
 }
 
 export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())
