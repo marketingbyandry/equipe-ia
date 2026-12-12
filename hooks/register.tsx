@@ -6,11 +6,11 @@ import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
 import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
-import { ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, plusStricte } from '../src/liberte'
+import { agitMcp, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, plusStricte } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
-import { PANNEAU, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, boiteDe, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { REFUS_NON_IDENTIFIE } from '../src/commande'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, rendreAppel } from './commande'
@@ -31,6 +31,7 @@ const composee = atom({ plugin: 'equipe-ia', key: 'composee' } as const, null)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
 const filtre = atom({ plugin: 'equipe-ia', key: 'filtre' } as const, null as Boite | null, { shape: 'filtre-1' })
+const filtreStrict = atom({ plugin: 'equipe-ia', key: 'filtreStrict' } as const, false)
 const panneauOuvert = atom({ plugin: 'equipe-ia', key: 'panneauOuvert' } as const, false)
 
 function log($: Dollar, nom: string, err: unknown): void {
@@ -214,17 +215,21 @@ export const register: Register = (on, options) => {
       const emp = employe(cleDeLAppele ?? (await read($, titulaire)))
       const effective = (cleDeLAppele !== undefined && emp ? plusStricte(plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte), proc.planchers.get(e.agentId!) ?? 'autonome') : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
       const outil: string = e.tool
-      if (emp) {
+      // Outil MCP qui agit, hors de la boîte de référence (titulaire, ou Chef sans titulaire comme pour figerSocle) : garde hors boîte, quel que soit le mode de filtrage.
+      // Un appelé de demander_a n'y passe pas : ses outils viennent de son type.
+      const cleRef = emp?.cle ?? 'chef'
+      const horsBoite = cleDeLAppele === undefined && agitMcp(outil) && !outilOffert(outil, await boiteDe($, cleRef))
+      if (emp || horsBoite) {
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
-        const soumis = (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil)))
-        const autorisee = soumis && (await consommerAccord($, emp.cle, outil))
-        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined })
+        const soumis = (horsBoite && (estPublication(outil) || estEnvoi(outil) || estDepense(outil))) || (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil)))
+        const autorisee = soumis && (await consommerAccord($, cleRef, outil))
+        const d = decider({ liberte: effective, cle: cleRef, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined, horsBoite })
         if (d.refuser !== undefined) {
-          if (soumis && !autorisee) await noterRefus($, emp.cle, outil)
+          if (soumis && !autorisee) await noterRefus($, cleRef, outil)
           return { deny: d.refuser }
         }
         if (d.avertir !== undefined) $.ui.toast(d.avertir)
-        if (e.tool === 'Bash') {
+        if (emp && e.tool === 'Bash') {
           const commande = ajouterTrailer(e.command, emp.nom)
           if (commande !== null) sortant = { ...e, command: commande }
         }
@@ -271,16 +276,17 @@ export const register: Register = (on, options) => {
   })
 
   // Filtrage : la session principale seulement (un sous-agent a ses outils par son type), jamais d'outil natif.
+  // Caché en mode strict seulement : en priorité, un outil hors boîte reste appelable (un outil caché l'est aussi à l'appel).
   on('tool.offer', async ($, e, next) => {
-    if (e.agentId !== undefined || !e.tool.startsWith('mcp__')) return next(e)
+    if (e.agentId !== undefined || !e.tool.startsWith('mcp__') || !(await read($, filtreStrict))) return next(e)
     const b = await read($, filtre)
     return b === null || outilOffert(e.tool, b) ? next(e) : { isOffered: false }
   })
 
-  // Les types equipe-ia:* ne servent qu'à demander_a : ils ne sont jamais listés pour le modèle.
+  // Les types equipe-ia:* ne servent qu'à demander_a : ils ne sont jamais listés pour le modèle. Les autres ne sont cachés qu'en mode strict.
   on('agent.offer', async ($, e, next) => {
     if (e.agent.startsWith('equipe-ia:')) return { isOffered: false }
-    const b = await read($, filtre)
+    const b = (await read($, filtreStrict)) ? await read($, filtre) : null
     return b === null || e.agentId !== undefined || agentOffert(e.agent, b) ? next(e) : { isOffered: false }
   })
 

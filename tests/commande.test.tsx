@@ -176,8 +176,8 @@ test('sous-agent : outils de génération payants et publication demandent l’a
   await demanderA($, { employe: 'createur', demande: 'visuel' })
   expect(verdicts[0]).toContain('Dépense de crédits (ElevenLabs/Arcads)')
   expect(verdicts[1]).toContain('« ok publie »')
-  // Hors sous-agent, le mod ne filtre pas ces outils.
-  expect((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).deny).toBeUndefined()
+  // Hors sous-agent aussi, dépenser avec l'outil d'un autre employé (hors de la boîte du Builder) attend l'accord.
+  expect((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).deny).toContain('Dépense de crédits')
   // Avec l'accord (« ok publie »), un seul appel passe dans un sous-agent.
   await dire($, 'ok publie')
   const ok: any[] = []

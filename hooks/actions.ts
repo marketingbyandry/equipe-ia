@@ -26,6 +26,7 @@ const sectionFigee = atom({ plugin: 'equipe-ia', key: 'section' } as const, null
 const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
 // Liste de la session principale : socle ∪ boîte du titulaire, figée tant qu'une compaction ne la recalcule pas (null : pas de filtre).
 const filtre = atom({ plugin: 'equipe-ia', key: 'filtre' } as const, null as Boite | null, { shape: 'filtre-1' })
+const filtreStrict = atom({ plugin: 'equipe-ia', key: 'filtreStrict' } as const, false)
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
 export type Dollar = EngineInterface
@@ -250,7 +251,7 @@ export async function majStatut($: Dollar): Promise<void> {
 }
 
 // Mode Auto : réglage de la personne, gardé dans le store pour toutes les sessions (défaut : non).
-// Variables EQUIPE_AUTO / EQUIPE_FILTRAGE (« 1 » ou « 0 ») : forcent le réglage pour ce processus (bancs d'essai), sans toucher au store.
+// Variable EQUIPE_AUTO (« 1 » ou « 0 ») : force le réglage pour ce processus (bancs d'essai), sans toucher au store ; EQUIPE_FILTRAGE : voir modeFiltrage.
 const force = (v: string | undefined | null): boolean | null => (v === '1' ? true : v === '0' ? false : null)
 
 export async function autoActif($: Dollar): Promise<boolean> {
@@ -285,45 +286,62 @@ export async function suspendreSiRemplace($: Dollar): Promise<void> {
   }
 }
 
-// Filtrage : réglage de la personne, gardé dans le store (défaut : oui depuis 0.6.0).
-export async function filtrageActif($: Dollar): Promise<boolean> {
-  return force(await $.env.get('EQUIPE_FILTRAGE')) ?? (await $.store.get('filtrage')) !== false
+// Filtrage, réglage de la personne gardé dans le store. priorité (défaut) : la boîte ordonne, rien d'appelable n'est caché ;
+// strict : l'ancien filtrage, outils MCP et agents hors liste cachés ; non : rien n'est réduit. Ancien booléen : true vaut priorité, false non.
+// EQUIPE_FILTRAGE force le mode pour ce processus (bancs d'essai) sans toucher au store : un nom de mode, « 1 » (strict, l'ancien oui) ou « 0 » (non).
+export type ModeFiltrage = 'priorite' | 'strict' | 'non'
+const MODES: readonly ModeFiltrage[] = ['priorite', 'strict', 'non']
+const estMode = (v: unknown): v is ModeFiltrage => MODES.includes(v as ModeFiltrage)
+
+export async function modeFiltrage($: Dollar): Promise<ModeFiltrage> {
+  const env = await $.env.get('EQUIPE_FILTRAGE')
+  const impose = env === '1' ? 'strict' : env === '0' ? 'non' : env
+  if (estMode(impose)) return impose
+  const v = await $.store.get('filtrage')
+  return v === false ? 'non' : estMode(v) ? v : 'priorite'
 }
 
+// Un clic passe au mode suivant : priorité → strict → non → priorité.
 export async function basculerFiltrage($: Dollar): Promise<void> {
-  await $.store.set('filtrage', !(await filtrageActif($)))
+  await $.store.set('filtrage', MODES[(MODES.indexOf(await modeFiltrage($)) + 1) % MODES.length]!)
   await figerFiltre($, true)
 }
 
 // Boîte d'un employé : socle ∪ outils, agents et emprunts valides de sa fiche.
-async function boiteDe($: Dollar, cle: string): Promise<Boite> {
+export async function boiteDe($: Dollar, cle: string): Promise<Boite> {
   const f = await lireFiche(fsDe($), proc.vault, cle)
   return boite(f.outils, f.agents, empruntsValides(f.emprunts).valides)
 }
 
-// Filtrage progressif : la liste ne fait que s'élargir pendant la session (un employé réveillé ajoute sa boîte, rien n'est retiré),
+// Filtrage progressif : la liste ne fait que s'élargir tant que le processus vit (un employé réveillé ajoute sa boîte, rien n'est retiré),
 // et `recalculer` (compaction, interrupteur) repart du seul titulaire, le cache du prompt étant de toute façon refait.
+// Une reprise aussi : `filtre` n'est pas gardé avec la conversation (pas de `lasts`), `restaurer` repart du titulaire restauré.
 // Un changement de liste n'agit qu'au prochain envoi (pas de `breakPromptCache`).
 export async function figerFiltre($: Dollar, recalculer = false): Promise<void> {
   const actuel = await read($, filtre)
   const cle = await read($, titulaire)
+  const mode = await modeFiltrage($)
   let neuf: Boite | null
-  if (!(await filtrageActif($))) neuf = null
+  if (mode === 'non') neuf = null
   else if (recalculer || actuel === null) neuf = cle !== null ? await boiteDe($, cle) : actuel === null ? null : await boiteDe($, 'chef')
   else neuf = cle === null ? actuel : unir(actuel, await boiteDe($, cle))
-  if (memeBoite(neuf, actuel)) return
-  await update($, filtre, () => neuf)
+  await poserFiltre($, neuf, mode === 'strict')
+}
+
+// Liste et mode posés ensemble : les réponses gardées par le moteur (tool.offer, attachements) ne sont redemandées que si l'un des deux change.
+async function poserFiltre($: Dollar, b: Boite | null, strict: boolean): Promise<void> {
+  if (memeBoite(b, await read($, filtre)) && strict === (await read($, filtreStrict))) return
+  await update($, filtre, () => b)
+  await update($, filtreStrict, () => strict)
   await $.ui.invalidate('tool.offer')
   await $.ui.invalidate('prompt.attachment')
 }
 
 // Premier message sans titulaire (ni @nom ni bascule Auto) : socle ∪ boîte du Chef d'orchestre, qui oriente ; `trouve` et l'élargissement couvrent le reste.
 export async function figerSocle($: Dollar): Promise<void> {
-  if ((await read($, titulaire)) !== null || (await read($, filtre)) !== null || !(await filtrageActif($))) return
-  const b = await boiteDe($, 'chef')
-  await update($, filtre, () => b)
-  await $.ui.invalidate('tool.offer')
-  await $.ui.invalidate('prompt.attachment')
+  if ((await read($, titulaire)) !== null || (await read($, filtre)) !== null) return
+  const mode = await modeFiltrage($)
+  if (mode !== 'non') await poserFiltre($, await boiteDe($, 'chef'), mode === 'strict')
 }
 
 export async function basculerAuto($: Dollar): Promise<void> {

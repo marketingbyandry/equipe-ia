@@ -53,13 +53,15 @@ const GIT = String.raw`\bgit(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+`
 const DESTRUCTIF = new RegExp(String.raw`\brm\s+-rf\b|` + GIT + String.raw`reset\s+--hard\b|` + GIT + String.raw`push\s+(?:.*\s)?(?:--force\b|-f\b)|\blaunchctl\s+(?:unload|bootout)\b|\bsudo\s`)
 
 const parNom = (outil: string, noms: string[], prefixes: string[]) => noms.includes(outil) || prefixes.some((p) => outil.startsWith(p))
+// S'authentifier à un serveur (authenticate, complete_authentication) n'est ni publier ni dépenser.
+const estAuth = (outil: string): boolean => /__(authenticate|complete_authentication)$/.test(outil)
 
-export const estPublication = (outil: string): boolean => parNom(outil, PUBLICATION, PUBLICATION_PREFIXES)
+export const estPublication = (outil: string): boolean => !estAuth(outil) && parNom(outil, PUBLICATION, PUBLICATION_PREFIXES)
 
 // Serveurs payants : dans un sous-agent appelé, tout outil qui n'est pas en lecture (nom contenant get_, list_, search, view_, probe, show_ ou read_) demande l'accord d'Antoine comme une publication.
 const DEPENSE_SERVEURS = ['mcp__claude_ai_ElevenLabs__', 'mcp__claude_ai_Arcads__', 'mcp__claude_ai_Raylight__']
 const LECTURE = /get_|list_|search|view_|probe|show_|read_/
-export const estDepense = (outil: string): boolean => DEPENSE_SERVEURS.some((p) => outil.startsWith(p) && !LECTURE.test(outil.slice(p.length)))
+export const estDepense = (outil: string): boolean => !estAuth(outil) && DEPENSE_SERVEURS.some((p) => outil.startsWith(p) && !LECTURE.test(outil.slice(p.length)))
 
 export const REFUS_ENVOI = 'Envoi à valider : clique « Autoriser un envoi » dans /equipe ou réponds en commençant par « ok envoie »'
 export const REFUS_ENVOI_SOUS_AGENT = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
@@ -74,7 +76,16 @@ export const estEnvoi = (outil: string): boolean => {
 
 export const REFUS_AGENT_SOUS_AGENT = 'Un seul niveau : un employé appelé ne lance pas de sous-agent (outil Agent refusé).'
 
-export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; sousType?: string; autorisationPublication: boolean; enSousAgent?: boolean }): Decision {
+// Nom d'un outil MCP après son serveur, en minuscules (même découpe que les emprunts).
+const nomMcp = (outil: string): string => outil.split('__').slice(2).join('__').toLowerCase()
+const DESTRUCTION_MCP = /delete|remove|trash|destroy|purge/
+
+// Outil MCP qui agit (publier, envoyer, dépenser, détruire, écrire selon MCP_ECRITURE) : hors de la boîte de référence, il passe par la garde `horsBoite`.
+export const agitMcp = (outil: string): boolean =>
+  outil.startsWith('mcp__') && (estPublication(outil) || estEnvoi(outil) || estDepense(outil) || DESTRUCTION_MCP.test(nomMcp(outil)) || MCP_ECRITURE.test(nomMcp(outil)))
+
+// `horsBoite` : l'outil n'est pas dans la boîte de référence (titulaire, ou Chef sans titulaire : socle, fiche, emprunts) ; calculé sans le mode de filtrage.
+export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; sousType?: string; autorisationPublication: boolean; enSousAgent?: boolean; horsBoite?: boolean }): Decision {
   if (o.enSousAgent && o.outil === 'Agent') return { refuser: REFUS_AGENT_SOUS_AGENT }
   if (o.liberte === 'lecture-seule' && !lectureAutorisee(o))
     return { refuser: o.outil === 'Bash' ? "Lecture seule : cette commande Bash n'est pas une lecture évidente (ls, cat, grep, git log/status/diff…), elle est refusée." : `Lecture seule : ${o.outil} est refusé (seuls les outils de lecture sont permis).` }
@@ -84,6 +95,14 @@ export function decider(o: { liberte: Liberte | null; cle: string | null; outil:
   }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'demande-d-abord' && estEnvoi(o.outil) && !o.autorisationPublication) return { refuser: o.enSousAgent ? REFUS_ENVOI_SOUS_AGENT : REFUS_ENVOI }
+  // Outil MCP d'un autre employé, quel que soit le filtrage (en strict il était caché, en priorité il est offert) :
+  // publier, envoyer ou dépenser attend l'accord (« ok publie », « ok envoie » pour un envoi) ; détruire ou écrire avertit sans bloquer.
+  if (o.horsBoite) {
+    const refus = estPublication(o.outil) ? REFUS_PUBLICATION_SOUS_AGENT : estEnvoi(o.outil) ? REFUS_ENVOI_SOUS_AGENT : estDepense(o.outil) ? REFUS_DEPENSE_SOUS_AGENT : null
+    if (refus !== null) return o.autorisationPublication ? {} : { refuser: refus }
+    if (DESTRUCTION_MCP.test(nomMcp(o.outil))) return { avertir: `Destruction avec l'outil d'un autre employé (${o.outil}) : vérifie avant de continuer.` }
+    if (MCP_ECRITURE.test(nomMcp(o.outil))) return { avertir: `Écriture avec l'outil d'un autre employé (${o.outil}).` }
+  }
   // Troisième garde-fou, pour tous les employés (décision d'Antoine du 09/12) : publier, envoyer/dépenser, détruire.
   if (o.outil === 'Bash' && DESTRUCTIF.test(o.commande ?? '')) return { avertir: 'Commande destructrice : vérifie avant de continuer.' }
   return {}

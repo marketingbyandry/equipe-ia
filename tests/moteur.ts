@@ -40,11 +40,13 @@ export type Moteur = {
   // Types d'agents enregistrés par le mod (nom complet -> spec) et noms des outils que `tool.list` rend.
   types: Map<string, any>
   outilsListe: string[]
+  // Événements dont le mod a demandé une nouvelle réponse (`$.ui.invalidate`).
+  invalidations: string[]
 }
 
 // Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
 export function brancher(on: any): Moteur {
-  const m: Moteur = { disque: {}, store: new Map(), env: {}, statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], outilsDeclares: [], types: new Map(), outilsListe: [], horloge: mock.clock(on) }
+  const m: Moteur = { disque: {}, store: new Map(), env: {}, statuts: [], toasts: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], outilsDeclares: [], types: new Map(), outilsListe: [], invalidations: [], horloge: mock.clock(on) }
   for (const e of EMPLOYES) m.disque[note(e.nom)] = fiche(e)
   on('fs.exists', (_: any, e: any) => ({ value: e.path in m.disque }))
   on('fs.read', (_: any, e: any) => {
@@ -144,7 +146,10 @@ export function brancher(on: any): Moteur {
   on('tool.offer', () => ({ isOffered: true }))
   on('agent.offer', () => ({ isOffered: true }))
   on('prompt.attachment', (_: any, e: any) => ({ text: e.text }))
-  on('ui.invalidate', () => ({ value: undefined }))
+  on('ui.invalidate', (_: any, e: any) => {
+    m.invalidations.push(e.event)
+    return { value: undefined }
+  })
   on('turn.complete', () => ({ text: '' }))
   on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
   return m
