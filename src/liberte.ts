@@ -74,7 +74,8 @@ export const estEnvoi = (outil: string): boolean => {
 
 export const REFUS_AGENT_SOUS_AGENT = 'Un seul niveau : un employé appelé ne lance pas de sous-agent (outil Agent refusé).'
 
-export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; sousType?: string; autorisationPublication: boolean; enSousAgent?: boolean }): Decision {
+// `horsBoite` : l'outil n'est pas dans la boîte du titulaire (socle, fiche, emprunts) ; calculé sans le mode de filtrage.
+export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; sousType?: string; autorisationPublication: boolean; enSousAgent?: boolean; horsBoite?: boolean }): Decision {
   if (o.enSousAgent && o.outil === 'Agent') return { refuser: REFUS_AGENT_SOUS_AGENT }
   if (o.liberte === 'lecture-seule' && !lectureAutorisee(o))
     return { refuser: o.outil === 'Bash' ? "Lecture seule : cette commande Bash n'est pas une lecture évidente (ls, cat, grep, git log/status/diff…), elle est refusée." : `Lecture seule : ${o.outil} est refusé (seuls les outils de lecture sont permis).` }
@@ -84,6 +85,11 @@ export function decider(o: { liberte: Liberte | null; cle: string | null; outil:
   }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'demande-d-abord' && estEnvoi(o.outil) && !o.autorisationPublication) return { refuser: o.enSousAgent ? REFUS_ENVOI_SOUS_AGENT : REFUS_ENVOI }
+  // Publier ou envoyer avec l'outil d'un autre employé : même accord, quel que soit le filtrage (en strict, l'outil était caché ; en priorité, il est offert).
+  if (o.horsBoite && !o.autorisationPublication) {
+    if (estPublication(o.outil)) return { refuser: REFUS_PUBLICATION_SOUS_AGENT }
+    if (estEnvoi(o.outil)) return { refuser: REFUS_ENVOI_SOUS_AGENT }
+  }
   // Troisième garde-fou, pour tous les employés (décision d'Antoine du 09/12) : publier, envoyer/dépenser, détruire.
   if (o.outil === 'Bash' && DESTRUCTIF.test(o.commande ?? '')) return { avertir: 'Commande destructrice : vérifie avant de continuer.' }
   return {}

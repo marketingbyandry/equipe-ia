@@ -308,7 +308,7 @@ export async function basculerFiltrage($: Dollar): Promise<void> {
 }
 
 // Boîte d'un employé : socle ∪ outils, agents et emprunts valides de sa fiche.
-async function boiteDe($: Dollar, cle: string): Promise<Boite> {
+export async function boiteDe($: Dollar, cle: string): Promise<Boite> {
   const f = await lireFiche(fsDe($), proc.vault, cle)
   return boite(f.outils, f.agents, empruntsValides(f.emprunts).valides)
 }

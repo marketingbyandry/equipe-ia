@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { PIED_LISTE } from '../src/filtrage'
 import { EMPLOYES } from '../src/equipe'
-import { REFUS_DEPENSE_SOUS_AGENT, REFUS_ENVOI, REFUS_PUBLICATION } from '../src/liberte'
+import { REFUS_DEPENSE_SOUS_AGENT, REFUS_ENVOI, REFUS_ENVOI_SOUS_AGENT, REFUS_PUBLICATION, REFUS_PUBLICATION_SOUS_AGENT } from '../src/liberte'
 import { brancher, demanderA, demarrer, dire, fiche, note } from './moteur'
 
 const PANE = {
@@ -262,6 +262,25 @@ for (const reglage of ['priorite', 'strict', 'non']) {
     }
     await demanderA($, { employe: 'createur', demande: 'visuel' })
     expect(depense).toEqual([REFUS_DEPENSE_SOUS_AGENT])
+  })
+}
+
+// Publier ou envoyer avec l'outil d'un autre employé : strict le cache ; priorité et non l'offrent, et l'appel attend l'accord d'Antoine.
+for (const reglage of ['priorite', 'strict', 'non']) {
+  test(`mode ${reglage} : un titulaire autonome qui publie ou envoie avec l outil d un autre employé attend l accord`, async ($, on) => {
+    const m = await demarrerFiltre($, on, reglage)
+    avecOutils(m, 'builder', '"vercel:*", "mcp__claude_ai_Gmail__*"', '[dev-builder]')
+    await dire($, '@builder go')
+    expect((await $.tool.offer({ tool: 'mcp__buffer__create_post', provider: PROVIDER, for: 'call' })).isOffered).toBe(reglage !== 'strict')
+    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBe(REFUS_PUBLICATION_SOUS_AGENT)
+    expect(await refus($, 'mcp__plugin_small-business_slack__send_message')).toBe(REFUS_ENVOI_SOUS_AGENT)
+    // Dans sa boîte, l'autonome envoie librement ; dépenser reste libre en session principale (seul un employé appelé par demander_a attend l'accord).
+    expect(await refus($, 'mcp__claude_ai_Gmail__send_message')).toBeNull()
+    expect(await refus($, 'mcp__claude_ai_ElevenLabs__creative_generate_image')).toBeNull()
+    await dire($, 'ok publie')
+    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBeNull()
+    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBe(REFUS_PUBLICATION_SOUS_AGENT)
+    expect(m.appels.filter((a) => a.tool === 'mcp__buffer__create_post')).toHaveLength(1)
   })
 }
 

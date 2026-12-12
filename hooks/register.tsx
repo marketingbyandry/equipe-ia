@@ -10,7 +10,7 @@ import { ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepen
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
-import { PANNEAU, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
+import { PANNEAU, boiteDe, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, cleAppele, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { REFUS_NON_IDENTIFIE } from '../src/commande'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, rendreAppel } from './commande'
@@ -216,10 +216,12 @@ export const register: Register = (on, options) => {
       const effective = (cleDeLAppele !== undefined && emp ? plusStricte(plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte), proc.planchers.get(e.agentId!) ?? 'autonome') : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
       const outil: string = e.tool
       if (emp) {
+        // Publier ou envoyer avec l'outil d'un autre employé (hors de la boîte du titulaire) attend l'accord, quel que soit le mode de filtrage.
+        const horsBoite = cleDeLAppele === undefined && (estPublication(outil) || estEnvoi(outil)) && !outilOffert(outil, await boiteDe($, emp.cle))
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
-        const soumis = (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil)))
+        const soumis = horsBoite || (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil)))
         const autorisee = soumis && (await consommerAccord($, emp.cle, outil))
-        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined })
+        const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined, horsBoite })
         if (d.refuser !== undefined) {
           if (soumis && !autorisee) await noterRefus($, emp.cle, outil)
           return { deny: d.refuser }

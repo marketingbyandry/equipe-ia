@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { plusStricte, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estEnvoi, estPublication } from '../src/liberte'
+import { plusStricte, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estEnvoi, estPublication, REFUS_ENVOI_SOUS_AGENT, REFUS_PUBLICATION_SOUS_AGENT } from '../src/liberte'
 
 const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou réponds en commençant par « ok publie »'
 const cm = { liberte: 'demande-d-abord', cle: 'cm' } as const
@@ -212,4 +212,15 @@ test('accord nié : « ok publie pas » et « ok envoie pas » ne valent pas acc
   for (const m of ['ok envoie pas', 'ok envoie jamais']) expect(estAccordEnvoi(m)).toBe(false)
   expect(estAccordPublication('ok publie le post')).toBe(true)
   expect(estAccordEnvoi('ok envoie la réponse')).toBe(true)
+})
+
+test('hors boîte : un employé autonome qui publie ou envoie avec l outil d un autre attend l accord ; dépenser n en dépend pas', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  expect(decider({ ...builder, outil: 'mcp__buffer__create_post' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
+  expect(decider({ ...builder, outil: 'mcp__claude_ai_Gmail__send_message' })).toEqual({ refuser: REFUS_ENVOI_SOUS_AGENT })
+  expect(decider({ ...builder, outil: 'mcp__buffer__create_post', autorisationPublication: true })).toEqual({})
+  expect(decider({ ...builder, outil: 'mcp__buffer__create_post', horsBoite: false })).toEqual({})
+  expect(decider({ ...builder, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).toEqual({})
+  // Le CM (demande-d-abord) garde son refus et son bouton, dans sa boîte ou non.
+  expect(decider({ ...cm, outil: 'mcp__buffer__create_post', autorisationPublication: false, horsBoite: true })).toEqual({ refuser: REFUS_CM })
 })
