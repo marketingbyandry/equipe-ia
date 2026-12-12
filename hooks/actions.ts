@@ -121,6 +121,12 @@ export async function cleAppele($: Dollar, agentId: string | undefined): Promise
   return appel.cle
 }
 
+// Sous-agent lancé par l'outil Agent (`spawnedBy` absent : le modèle ou Antoine ; demander_a passe par $.agent.spawn), hors enfant d'un appelé.
+export async function lanceParAgent($: Dollar, agentId: string): Promise<boolean> {
+  const info = (await $.agent.list()).find((a) => a.id === agentId)
+  return info !== undefined && info.spawnedBy === undefined && (info.parentId === undefined || !proc.agents.has(info.parentId))
+}
+
 export const aujourdhui = () => new Intl.DateTimeFormat('sv-SE').format(new Date())
 export const tronquer = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + '…')
 export const employe = (cle: string | null) => EMPLOYES.find((e) => e.cle === cle)
