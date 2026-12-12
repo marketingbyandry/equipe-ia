@@ -495,6 +495,68 @@ test('titulaire en lecture seule : pendant un appel, un sous-agent lancé par l�
   expect(v[1]).toBeUndefined()
 })
 
+const POST = { tool: 'mcp__buffer__create_post', text: 'x' } as const
+
+// Appel à demander_a qui ne rend rien : passé 5 s, l'outil rend la main et l'appel (ag1) reste en cours.
+async function appelLent($: any, on: any, titulaire: string, employe: string, preparer: (m: any) => void = () => undefined) {
+  const m = brancher(on)
+  preparer(m)
+  m.surSpawn = () => new Promise<string>(() => undefined)
+  await demarrer($)
+  await dire($, '@' + titulaire + ' travaille')
+  const appel = demanderA($, { employe, demande: 'palette' })
+  await m.horloge.advance(5001)
+  await appel
+  return m
+}
+
+test('titulaire en demande-d-abord (cm) : pendant un appel, l’Explore attend l’accord du cm, distinct de celui de l’appelé', async ($, on) => {
+  await appelLent($, on, 'cm', 'createur', (m) => m.agents.push(explore()))
+  const v: any[] = []
+  v.push((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny)
+  await dire($, 'ok publie')
+  v.push((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny)
+  v.push((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny)
+  v.push((await $.tool.call({ ...POST, agentId: 'ag1' })).deny)
+  v.push((await $.tool.call({ tool: 'mcp__claude_ai_Gmail__send_message', agentId: 'ag-explore' })).deny)
+  expect(v[0]).toContain('Publication à valider')
+  expect(v[1]).toBeUndefined()
+  expect(v[2]).toContain('Publication à valider')
+  expect(v[3]).toContain('Publication')
+  expect(v[4]).toContain('Envoi à valider')
+})
+
+test('un Explore qui appelle demander_a pendant un appel est refusé (un seul niveau) sans consommer la limite de 3', async ($, on) => {
+  const m = await appelLent($, on, 'builder', 'createur', (m) => m.agents.push(explore()))
+  expect((await demanderA($, { employe: 'plume', demande: 'x' }, 'ag-explore')).deny).toContain('un seul niveau')
+  for (const demande of ['a', 'b']) {
+    const appel = demanderA($, { employe: 'plume', demande })
+    await m.horloge.advance(5001)
+    expect((await appel).deny).toBeUndefined()
+  }
+  expect((await demanderA($, { employe: 'plume', demande: 'c' })).deny).toContain('3 appels')
+  expect(m.spawns).toHaveLength(3)
+})
+
+test('un appelé dont la description a été réécrite (spawnedBy equipe-ia, non relié) est refusé, pas la liberté du titulaire', async ($, on) => {
+  await appelLent($, on, 'builder', 'createur', (m) => m.agents.push({ id: 'ag-reecrit', description: '[x] autre description', type: 'equipe-ia:createur', status: 'running', kind: 'local_agent', spawnedBy: 'equipe-ia' }))
+  expect((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: 'ag-reecrit' })).deny).toContain('non identifié')
+})
+
+test('sans titulaire, rien n’est contrôlé pour l’Explore : il publie pendant l’appel comme hors appel ; l’appelé attend l’accord', async ($, on) => {
+  const m = brancher(on)
+  m.agents.push(explore())
+  m.surSpawn = () => new Promise<string>(() => undefined)
+  await demarrer($)
+  await dire($, 'go')
+  expect((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny).toBeUndefined()
+  const appel = demanderA($, { employe: 'cm', demande: 'post' })
+  await m.horloge.advance(5001)
+  await appel
+  expect((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny).toBeUndefined()
+  expect((await $.tool.call({ ...POST, agentId: 'ag1' })).deny).toContain('Publication')
+})
+
 test('délégation : le sous-agent reçoit la liberté la plus stricte entre l’appelant et l’appelé', async ($, on) => {
   const v: any[] = []
   const m = await demarrerCommande($, on, 'veilleur', async (id) => {
