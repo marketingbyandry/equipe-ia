@@ -1,7 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 import { PIED_LISTE } from '../src/filtrage'
 import { EMPLOYES } from '../src/equipe'
-import { brancher, demarrer, dire, fiche, note } from './moteur'
+import { REFUS_DEPENSE_SOUS_AGENT, REFUS_ENVOI, REFUS_PUBLICATION } from '../src/liberte'
+import { brancher, demanderA, demarrer, dire, fiche, note } from './moteur'
 
 const PANE = {
   plugin: 'equipe-ia',
@@ -15,6 +16,8 @@ const LISTE = '- cap: Cap.\n- firecrawl: Scrape.\n- vercel:deploy: Déploie.\n- 
 const PROVIDER = { plugin: 'x', tier: 'core' } as const
 const offre = async ($: any, tool: string, agentId?: string) => (await $.tool.offer({ tool, provider: PROVIDER, for: 'list', ...(agentId ? { agentId } : {}) })).isOffered
 const agentOffert = async ($: any, agent: string) => (await $.agent.offer({ agent, description: '', source: 'built-in', provider: PROVIDER })).isOffered
+// Refus du mod pour un appel d'outil (null : permis).
+const refus = async ($: any, tool: string, champs: object = {}): Promise<string | null> => (await $.tool.call({ tool, ...champs })).deny ?? null
 const skills = async ($: any) => (await $.prompt.attachment({ type: 'skill_listing', text: LISTE, origin: { kind: 'engine' } })).text
 
 const avecOutils = (m: any, cle: string, outils: string, agents = '[]', emprunts = '[]') => {
@@ -22,9 +25,10 @@ const avecOutils = (m: any, cle: string, outils: string, agents = '[]', emprunts
   m.disque[note(e.nom)] = fiche(e).replace(`outils: [outil-${cle}]`, `outils: [${outils}]\nagents: ${agents}\nemprunts: ${emprunts}`)
 }
 
-async function demarrerFiltre($: any, on: any, filtrage = true) {
+// `reglage` : valeur du store `filtrage` (null : rien d'enregistré, le défaut s'applique).
+async function demarrerFiltre($: any, on: any, reglage: unknown = 'strict') {
   const m = brancher(on)
-  if (filtrage) m.store.set('filtrage', true)
+  if (reglage !== null) m.store.set('filtrage', reglage)
   avecOutils(m, 'builder', '"vercel:*", "mcp__plugin_vercel_vercel__*"', '[dev-builder]')
   avecOutils(m, 'veilleur', 'firecrawl, "mcp__scrapling__*"', '[web-fetch]')
   on('session.compact', () => ({ skip: 'test' }))
@@ -44,14 +48,48 @@ test('instructions MCP : filtrées pour la session principale après réveil, in
 })
 
 test('réglage non : rien n est filtré après le réveil', async ($, on) => {
-  const m0 = await demarrerFiltre($, on, false)
-  m0.store.set('filtrage', false)
+  await demarrerFiltre($, on, 'non')
   await dire($, '@builder go')
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  expect(await agentOffert($, 'web-fetch')).toBe(true)
+  expect(await skills($)).toBe(LISTE)
+  expect(await instructions($)).toBe(INSTR)
+})
+
+test('priorité (défaut) : tous les agents et outils MCP restent offerts, même à l appel ; skills et instructions MCP suivent la boîte', async ($, on) => {
+  await demarrerFiltre($, on, null)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  expect((await $.tool.offer({ tool: 'mcp__scrapling__fetch', provider: PROVIDER, for: 'call' })).isOffered).toBe(true)
+  expect(await agentOffert($, 'web-fetch')).toBe(true)
+  expect(await agentOffert($, 'dev-builder')).toBe(true)
+  expect(await agentOffert($, 'equipe-ia:builder')).toBe(false)
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.' + PIED_LISTE)
+  expect(await instructions($)).toBe('## plugin:vercel:vercel\nDeploie.')
+})
+
+test('priorité : la compaction (comme une reprise) repart du seul titulaire pour les skills, sans rien cacher d appelable', async ($, on) => {
+  await demarrerFiltre($, on, 'priorite')
+  await dire($, '@veilleur veille')
+  await dire($, '@builder go')
+  expect(await skills($)).toBe('- cap: Cap.\n- firecrawl: Scrape.\n- vercel:deploy: Déploie.' + PIED_LISTE)
+  await $.session.compact({ trigger: 'manual', messages: [] })
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.' + PIED_LISTE)
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  expect(await agentOffert($, 'web-fetch')).toBe(true)
+})
+
+test('ancien réglage booléen du store : true vaut priorité, false vaut non', async ($, on) => {
+  const m = await demarrerFiltre($, on, true)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.' + PIED_LISTE)
+  m.store.set('filtrage', false)
+  await $.session.compact({ trigger: 'manual', messages: [] })
   expect(await skills($)).toBe(LISTE)
 })
 
-test('oui : avant tout réveil, tout est offert ; après, socle ∪ boîte du titulaire', async ($, on) => {
+test('strict : avant tout réveil, tout est offert ; après, socle ∪ boîte du titulaire', async ($, on) => {
   await demarrerFiltre($, on)
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
   await dire($, '@builder go')
@@ -111,27 +149,29 @@ test('trouve reste dans le socle : la réserve de skills est toujours atteignabl
   expect(t).toBe('- equipe-ia:trouve: Trouve.' + PIED_LISTE)
 })
 
-test('défaut oui : sans réglage enregistré, le filtrage s applique', async ($, on) => {
-  const m = brancher(on)
-  avecOutils(m, 'builder', '"vercel:*"')
-  on('session.compact', () => ({ skip: 'test' }))
-  await demarrer($)
-  await dire($, '@builder go')
-  expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
-})
-
-test('bascule de l interrupteur : la liste est recalculée tout de suite (le moteur la garde figée jusqu au prochain envoi ou à la compaction)', async ($, on) => {
-  const m = await demarrerFiltre($, on)
+test('interrupteur : priorité → strict → non → priorité, recalculé tout de suite (le moteur garde la liste jusqu au prochain envoi ou à la compaction)', async ($, on) => {
+  const m = await demarrerFiltre($, on, null)
   await dire($, '@builder go')
   const ui = await $.ui.mount(PANE)
-  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : oui (au prochain envoi ou à la compaction)')
-  await ui.press({ key: 'filtrage' })
-  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non (au prochain envoi ou à la compaction)')
-  expect(m.store.get('filtrage')).toBe(false)
+  const libelle = async () => (await ui.find({ key: 'filtrage' }))?.props.label
+  expect(await libelle()).toBe('Filtrage : priorité (au prochain envoi ou à la compaction)')
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  // Même boîte, autre mode : la réponse gardée de tool.offer doit quand même être redemandée.
+  m.invalidations.length = 0
   await ui.press({ key: 'filtrage' })
-  expect(m.store.get('filtrage')).toBe(true)
+  expect(await libelle()).toBe('Filtrage : strict (au prochain envoi ou à la compaction)')
+  expect(m.store.get('filtrage')).toBe('strict')
+  expect(m.invalidations).toContain('tool.offer')
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
+  await ui.press({ key: 'filtrage' })
+  expect(await libelle()).toBe('Filtrage : non (au prochain envoi ou à la compaction)')
+  expect(m.store.get('filtrage')).toBe('non')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  expect(await skills($)).toBe(LISTE)
+  await ui.press({ key: 'filtrage' })
+  expect(await libelle()).toBe('Filtrage : priorité (au prochain envoi ou à la compaction)')
+  expect(m.store.get('filtrage')).toBe('priorite')
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.' + PIED_LISTE)
   await ui.unmount()
 })
 
@@ -143,20 +183,24 @@ test('session reprise : le titulaire restauré fige la liste dès le démarrage'
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
 })
 
-test('interrupteur : défaut oui, non s il est coupé, affiché dans le panneau', async ($, on) => {
-  const m = await demarrerFiltre($, on, false)
-  let ui = await $.ui.mount(PANE)
-  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : oui (au prochain envoi ou à la compaction)')
-  await ui.unmount()
+test('interrupteur : défaut priorité, puis le mode enregistré, affiché dans le panneau', async ($, on) => {
+  const m = await demarrerFiltre($, on, null)
+  const libelle = async () => {
+    const ui = await $.ui.mount(PANE)
+    const l = (await ui.find({ key: 'filtrage' }))?.props.label
+    await ui.unmount()
+    return l
+  }
+  expect(await libelle()).toBe('Filtrage : priorité (au prochain envoi ou à la compaction)')
   m.store.set('filtrage', false)
-  ui = await $.ui.mount(PANE)
-  expect((await ui.find({ key: 'filtrage' }))?.props.label).toBe('Filtrage : non (au prochain envoi ou à la compaction)')
-  await ui.unmount()
+  expect(await libelle()).toBe('Filtrage : non (au prochain envoi ou à la compaction)')
+  m.store.set('filtrage', 'strict')
+  expect(await libelle()).toBe('Filtrage : strict (au prochain envoi ou à la compaction)')
 })
 
-test('emprunts : offerts en lecture avec le filtrage, l écriture est ignorée et signalée dans le panneau', async ($, on) => {
+test('emprunts : offerts en lecture en mode strict, l écriture est ignorée et signalée dans le panneau', async ($, on) => {
   const m = brancher(on)
-  m.store.set('filtrage', true)
+  m.store.set('filtrage', 'strict')
   m.outilsListe = ['mcp__claude_ai_Figma__get_design_context', 'mcp__claude_ai_Figma__use_figma_update', 'mcp__claude_ai_Posthog__exec']
   avecOutils(m, 'builder', '"vercel:*"', '[]', '["mcp__claude_ai_Figma__get_*", "mcp__claude_ai_Posthog__exec", "mcp__claude_ai_Figma__use_figma_update"]')
   on('session.compact', () => ({ skip: 'test' }))
@@ -181,7 +225,47 @@ test('sous-agent : les emprunts valides entrent dans ses outils, pas les autres'
   expect(t.tools).not.toContain('mcp__claude_ai_Posthog__exec')
 })
 
-test('EQUIPE_FILTRAGE=1 force le filtrage malgré le store à non ; EQUIPE_FILTRAGE=0 le coupe malgré le store à oui', async ($, on) => {
+test('EQUIPE_FILTRAGE accepte le nom d un mode : priorite malgré le store à strict', async ($, on) => {
+  const m = brancher(on)
+  m.store.set('filtrage', 'strict')
+  m.env.EQUIPE_FILTRAGE = 'priorite'
+  avecOutils(m, 'builder', '"vercel:*"', '[dev-builder]')
+  on('session.compact', () => ({ skip: 'test' }))
+  await demarrer($)
+  await dire($, '@builder go')
+  expect(await offre($, 'mcp__scrapling__fetch')).toBe(true)
+  expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.' + PIED_LISTE)
+})
+
+// Les garde-fous tiennent à la liberté de l'employé (decider), pas au mode : même scénario, mêmes verdicts dans les trois modes.
+for (const reglage of ['priorite', 'strict', 'non']) {
+  test(`garde-fous identiques en mode ${reglage} : publier, envoyer, dépenser, détruire, lecture seule`, async ($, on) => {
+    const m = await demarrerFiltre($, on, reglage)
+    avecOutils(m, 'cm', '"mcp__buffer__*"')
+    avecOutils(m, 'enqueteur', '"mcp__claude_ai_Gmail__*"')
+    m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: lecture-seule')
+    await dire($, '@cm programme le post')
+    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBe(REFUS_PUBLICATION)
+    await dire($, 'ok publie')
+    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBeNull()
+    await dire($, '@enqueteur écris au témoin')
+    expect(await refus($, 'mcp__claude_ai_Gmail__send_message')).toBe(REFUS_ENVOI)
+    await dire($, '@veilleur surveille')
+    expect(await refus($, 'Write', { file_path: '/x', content: 'y' })).toContain('Lecture seule')
+    await dire($, '@builder nettoie')
+    expect(await refus($, 'Bash', { command: 'rm -rf /tmp/x' })).toBeNull()
+    expect(m.toasts).toContain('Commande destructrice : vérifie avant de continuer.')
+    const depense: (string | null)[] = []
+    m.surSpawn = async (id) => {
+      depense.push((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image', agentId: id })).deny ?? null)
+      return 'rendu'
+    }
+    await demanderA($, { employe: 'createur', demande: 'visuel' })
+    expect(depense).toEqual([REFUS_DEPENSE_SOUS_AGENT])
+  })
+}
+
+test('EQUIPE_FILTRAGE=1 force le mode strict (le « oui » des bancs) malgré le store à non ; EQUIPE_FILTRAGE=0 le coupe malgré le store à oui', async ($, on) => {
   const m = brancher(on)
   m.env.EQUIPE_FILTRAGE = '1'
   avecOutils(m, 'builder', '"vercel:*"', '[dev-builder]')

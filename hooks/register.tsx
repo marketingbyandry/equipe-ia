@@ -31,6 +31,7 @@ const composee = atom({ plugin: 'equipe-ia', key: 'composee' } as const, null)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const appelsInternes = atom({ plugin: 'equipe-ia', key: 'appelsInternes' } as const, 0)
 const filtre = atom({ plugin: 'equipe-ia', key: 'filtre' } as const, null as Boite | null, { shape: 'filtre-1' })
+const filtreStrict = atom({ plugin: 'equipe-ia', key: 'filtreStrict' } as const, false)
 const panneauOuvert = atom({ plugin: 'equipe-ia', key: 'panneauOuvert' } as const, false)
 
 function log($: Dollar, nom: string, err: unknown): void {
@@ -271,16 +272,17 @@ export const register: Register = (on, options) => {
   })
 
   // Filtrage : la session principale seulement (un sous-agent a ses outils par son type), jamais d'outil natif.
+  // Caché en mode strict seulement : en priorité, un outil hors boîte reste appelable (un outil caché l'est aussi à l'appel).
   on('tool.offer', async ($, e, next) => {
-    if (e.agentId !== undefined || !e.tool.startsWith('mcp__')) return next(e)
+    if (e.agentId !== undefined || !e.tool.startsWith('mcp__') || !(await read($, filtreStrict))) return next(e)
     const b = await read($, filtre)
     return b === null || outilOffert(e.tool, b) ? next(e) : { isOffered: false }
   })
 
-  // Les types equipe-ia:* ne servent qu'à demander_a : ils ne sont jamais listés pour le modèle.
+  // Les types equipe-ia:* ne servent qu'à demander_a : ils ne sont jamais listés pour le modèle. Les autres ne sont cachés qu'en mode strict.
   on('agent.offer', async ($, e, next) => {
     if (e.agent.startsWith('equipe-ia:')) return { isOffered: false }
-    const b = await read($, filtre)
+    const b = (await read($, filtreStrict)) ? await read($, filtre) : null
     return b === null || e.agentId !== undefined || agentOffert(e.agent, b) ? next(e) : { isOffered: false }
   })
 
