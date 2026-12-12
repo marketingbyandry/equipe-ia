@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { plusStricte, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estEnvoi, estPublication, REFUS_ENVOI_SOUS_AGENT, REFUS_PUBLICATION_SOUS_AGENT } from '../src/liberte'
+import { plusStricte, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, REFUS_DEPENSE_SOUS_AGENT, REFUS_ENVOI_SOUS_AGENT, REFUS_PUBLICATION_SOUS_AGENT } from '../src/liberte'
 
 const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou réponds en commençant par « ok publie »'
 const cm = { liberte: 'demande-d-abord', cle: 'cm' } as const
@@ -214,13 +214,28 @@ test('accord nié : « ok publie pas » et « ok envoie pas » ne valent pas acc
   expect(estAccordEnvoi('ok envoie la réponse')).toBe(true)
 })
 
-test('hors boîte : un employé autonome qui publie ou envoie avec l outil d un autre attend l accord ; dépenser n en dépend pas', () => {
+test('hors boîte : publier, envoyer ou dépenser attend l accord ; détruire ou écrire avertit sans bloquer ; lire est libre', () => {
   const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
   expect(decider({ ...builder, outil: 'mcp__buffer__create_post' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
   expect(decider({ ...builder, outil: 'mcp__claude_ai_Gmail__send_message' })).toEqual({ refuser: REFUS_ENVOI_SOUS_AGENT })
+  expect(decider({ ...builder, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).toEqual({ refuser: REFUS_DEPENSE_SOUS_AGENT })
+  // Avec l'accord, l'appel passe sans avertissement de plus.
   expect(decider({ ...builder, outil: 'mcp__buffer__create_post', autorisationPublication: true })).toEqual({})
+  expect(decider({ ...builder, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image', autorisationPublication: true })).toEqual({})
+  expect(decider({ ...builder, outil: 'mcp__buffer__delete_post' }).avertir).toContain('Destruction')
+  expect(decider({ ...builder, outil: 'mcp__claude_ai_Gmail__trash_message' }).avertir).toContain('Destruction')
+  for (const o of ['mcp__claude_ai_Posthog__exec', 'mcp__claude_ai_HubSpot__manage_crm_objects', 'mcp__notion__notion-update-page']) expect(decider({ ...builder, outil: o }).avertir).toContain('Écriture')
+  for (const o of ['mcp__buffer__list_posts', 'mcp__claude_ai_HubSpot__search_crm_objects', 'mcp__plugin_small-business_tiktok__authenticate']) expect(decider({ ...builder, outil: o })).toEqual({})
+  // Dans la boîte : rien de tout cela.
   expect(decider({ ...builder, outil: 'mcp__buffer__create_post', horsBoite: false })).toEqual({})
-  expect(decider({ ...builder, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).toEqual({})
+  expect(decider({ ...builder, outil: 'mcp__buffer__delete_post', horsBoite: false })).toEqual({})
   // Le CM (demande-d-abord) garde son refus et son bouton, dans sa boîte ou non.
   expect(decider({ ...cm, outil: 'mcp__buffer__create_post', autorisationPublication: false, horsBoite: true })).toEqual({ refuser: REFUS_CM })
+})
+
+test('authentification d un serveur : ni publication ni dépense (TikTok, Arcads)', () => {
+  for (const o of ['mcp__plugin_small-business_tiktok__authenticate', 'mcp__plugin_small-business_tiktok__complete_authentication']) expect(estPublication(o)).toBe(false)
+  expect(estPublication('mcp__plugin_small-business_tiktok__publish_video')).toBe(true)
+  for (const o of ['mcp__claude_ai_Arcads__authenticate', 'mcp__claude_ai_Arcads__complete_authentication']) expect(estDepense(o)).toBe(false)
+  expect(estDepense('mcp__claude_ai_Arcads__arcads_generate_video_kling_30')).toBe(true)
 })

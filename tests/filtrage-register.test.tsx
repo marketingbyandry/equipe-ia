@@ -16,8 +16,6 @@ const LISTE = '- cap: Cap.\n- firecrawl: Scrape.\n- vercel:deploy: Déploie.\n- 
 const PROVIDER = { plugin: 'x', tier: 'core' } as const
 const offre = async ($: any, tool: string, agentId?: string) => (await $.tool.offer({ tool, provider: PROVIDER, for: 'list', ...(agentId ? { agentId } : {}) })).isOffered
 const agentOffert = async ($: any, agent: string) => (await $.agent.offer({ agent, description: '', source: 'built-in', provider: PROVIDER })).isOffered
-// Refus du mod pour un appel d'outil (null : permis).
-const refus = async ($: any, tool: string, champs: object = {}): Promise<string | null> => (await $.tool.call({ tool, ...champs })).deny ?? null
 const skills = async ($: any) => (await $.prompt.attachment({ type: 'skill_listing', text: LISTE, origin: { kind: 'engine' } })).text
 
 const avecOutils = (m: any, cle: string, outils: string, agents = '[]', emprunts = '[]') => {
@@ -237,7 +235,18 @@ test('EQUIPE_FILTRAGE accepte le nom d un mode : priorite malgré le store à st
   expect(await skills($)).toBe('- cap: Cap.\n- vercel:deploy: Déploie.' + PIED_LISTE)
 })
 
-// Les garde-fous tiennent à la liberté de l'employé (decider), pas au mode : même scénario, mêmes verdicts dans les trois modes.
+// Verdict d'un appel tel que le moteur le joue (le moteur d'essai ne consulte pas tool.offer à l'appel) : caché dès l'offre, texte du refus, avertissement (toast du mod) ou libre.
+const verdict = async ($: any, m: any, tool: string, champs: { agentId?: string; [k: string]: unknown } = {}): Promise<string> => {
+  if (!(await $.tool.offer({ tool, provider: PROVIDER, for: 'call', ...(champs.agentId ? { agentId: champs.agentId } : {}) })).isOffered) return 'caché'
+  const avant = m.toasts.length
+  const r = await $.tool.call({ tool, ...champs })
+  return r.deny ?? (m.toasts.length > avant ? 'avertissement' : 'libre')
+}
+const ELEVEN = 'mcp__claude_ai_ElevenLabs__creative_generate_image'
+const SLACK = 'mcp__plugin_small-business_slack__send_message'
+const POST = ['mcp__buffer__create_post', { text: 'x' }] as const
+
+// Les garde-fous tiennent à la liberté de l'employé (decider), pas au mode : même scénario, mêmes verdicts dans les trois modes, offre comprise.
 for (const reglage of ['priorite', 'strict', 'non']) {
   test(`garde-fous identiques en mode ${reglage} : publier, envoyer, dépenser, détruire, lecture seule`, async ($, on) => {
     const m = await demarrerFiltre($, on, reglage)
@@ -245,19 +254,18 @@ for (const reglage of ['priorite', 'strict', 'non']) {
     avecOutils(m, 'enqueteur', '"mcp__claude_ai_Gmail__*"')
     m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: lecture-seule')
     await dire($, '@cm programme le post')
-    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBe(REFUS_PUBLICATION)
+    expect(await verdict($, m, 'mcp__buffer__create_post', { text: 'x' })).toBe(REFUS_PUBLICATION)
     await dire($, 'ok publie')
-    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBeNull()
+    expect(await verdict($, m, 'mcp__buffer__create_post', { text: 'x' })).toBe('libre')
     await dire($, '@enqueteur écris au témoin')
-    expect(await refus($, 'mcp__claude_ai_Gmail__send_message')).toBe(REFUS_ENVOI)
+    expect(await verdict($, m, 'mcp__claude_ai_Gmail__send_message')).toBe(REFUS_ENVOI)
     await dire($, '@veilleur surveille')
-    expect(await refus($, 'Write', { file_path: '/x', content: 'y' })).toContain('Lecture seule')
+    expect(await verdict($, m, 'Write', { file_path: '/x', content: 'y' })).toContain('Lecture seule')
     await dire($, '@builder nettoie')
-    expect(await refus($, 'Bash', { command: 'rm -rf /tmp/x' })).toBeNull()
-    expect(m.toasts).toContain('Commande destructrice : vérifie avant de continuer.')
+    expect(await verdict($, m, 'Bash', { command: 'rm -rf /tmp/x' })).toBe('avertissement')
     const depense: (string | null)[] = []
     m.surSpawn = async (id) => {
-      depense.push((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image', agentId: id })).deny ?? null)
+      depense.push((await $.tool.call({ tool: ELEVEN, agentId: id })).deny ?? null)
       return 'rendu'
     }
     await demanderA($, { employe: 'createur', demande: 'visuel' })
@@ -265,34 +273,93 @@ for (const reglage of ['priorite', 'strict', 'non']) {
   })
 }
 
-// Publier ou envoyer avec l'outil d'un autre employé : strict le cache ; priorité et non l'offrent, et l'appel attend l'accord d'Antoine.
-for (const reglage of ['priorite', 'strict', 'non']) {
-  test(`mode ${reglage} : un titulaire autonome qui publie ou envoie avec l outil d un autre employé attend l accord`, async ($, on) => {
-    const m = await demarrerFiltre($, on, reglage)
-    avecOutils(m, 'builder', '"vercel:*", "mcp__claude_ai_Gmail__*"', '[dev-builder]')
+// Outil MCP d'un autre employé (hors de la boîte du titulaire, ou du Chef sans titulaire) : sondes S1 à S7 de la relecture de la PR #20, dans chaque mode.
+// Publier, envoyer, dépenser : refus jusqu'à « ok publie » (« ok envoie » pour un envoi) ; détruire ou écrire : avertissement ; strict cache en plus ce qui est hors liste.
+const SONDES: Record<string, ($: any, m: any) => Promise<string[]>> = {
+  // S1 : le Builder détruit ou écrit avec les outils d'autres employés (Buffer, PostHog exec, HubSpot CRM).
+  S1: async ($, m) => {
     await dire($, '@builder go')
-    expect((await $.tool.offer({ tool: 'mcp__buffer__create_post', provider: PROVIDER, for: 'call' })).isOffered).toBe(reglage !== 'strict')
-    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBe(REFUS_PUBLICATION_SOUS_AGENT)
-    expect(await refus($, 'mcp__plugin_small-business_slack__send_message')).toBe(REFUS_ENVOI_SOUS_AGENT)
-    // Dans sa boîte, l'autonome envoie librement ; dépenser reste libre en session principale (seul un employé appelé par demander_a attend l'accord).
-    expect(await refus($, 'mcp__claude_ai_Gmail__send_message')).toBeNull()
-    expect(await refus($, 'mcp__claude_ai_ElevenLabs__creative_generate_image')).toBeNull()
+    return [await verdict($, m, 'mcp__buffer__delete_post'), await verdict($, m, 'mcp__claude_ai_Posthog__exec'), await verdict($, m, 'mcp__claude_ai_HubSpot__manage_crm_objects')]
+  },
+  // S2 : sans titulaire, la boîte du Chef sert de référence ; « ok publie » ouvre un seul appel.
+  S2: async ($, m) => {
+    await dire($, 'bonjour, programme le post LinkedIn')
+    const v = [await verdict($, m, ...POST)]
     await dire($, 'ok publie')
-    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBeNull()
-    expect(await refus($, 'mcp__buffer__create_post', { text: 'x' })).toBe(REFUS_PUBLICATION_SOUS_AGENT)
-    expect(m.appels.filter((a) => a.tool === 'mcp__buffer__create_post')).toHaveLength(1)
-  })
+    return [...v, await verdict($, m, ...POST), await verdict($, m, ...POST)]
+  },
+  // S3 : l'Enquêteur (demande-d-abord) dépense avec ElevenLabs, hors de sa boîte ; « ok publie » ouvre un appel.
+  S3: async ($, m) => {
+    await dire($, '@enqueteur prépare le sondage')
+    const v = [await verdict($, m, ELEVEN)]
+    await dire($, 'ok publie')
+    return [...v, await verdict($, m, ELEVEN)]
+  },
+  // S4 : @cm puis @builder : en strict, Buffer est offert par l'union des boîtes, mais le Builder attend l'accord.
+  S4: async ($, m) => {
+    await dire($, '@cm programme')
+    await dire($, '@builder go')
+    return [await verdict($, m, ...POST)]
+  },
+  // S5 : envoi hors boîte : « ok publie » n'ouvre rien, « ok envoie » ouvre un seul appel.
+  S5: async ($, m) => {
+    await dire($, '@builder go')
+    const v = [await verdict($, m, SLACK)]
+    await dire($, 'ok publie')
+    v.push(await verdict($, m, SLACK))
+    await dire($, 'ok envoie')
+    return [...v, await verdict($, m, SLACK), await verdict($, m, SLACK)]
+  },
+  // S6 : un sous-agent lancé par l'outil Agent agit pour le titulaire : même garde.
+  S6: async ($, m) => {
+    await dire($, '@builder go')
+    return [await verdict($, m, 'mcp__buffer__create_post', { text: 'x', agentId: 'gp1' })]
+  },
+  // S7 : boîte écrite en libellés (Buffer, HubSpot social) : pas de faux positif ; s'authentifier à TikTok n'est pas publier.
+  S7: async ($, m) => {
+    await dire($, '@marketeur go')
+    return [await verdict($, m, ...POST), await verdict($, m, 'mcp__claude_ai_HubSpot__manage_social_posts'), await verdict($, m, 'mcp__plugin_small-business_tiktok__authenticate')]
+  },
+}
+const P = REFUS_PUBLICATION_SOUS_AGENT
+const E = REFUS_ENVOI_SOUS_AGENT
+const D = REFUS_DEPENSE_SOUS_AGENT
+const OUVERT: Record<string, string[]> = {
+  S1: ['avertissement', 'avertissement', 'avertissement'],
+  S2: [P, 'libre', P],
+  S3: [D, 'libre'],
+  S4: [P],
+  S5: [E, E, 'libre', E],
+  S6: [P],
+  S7: ['libre', 'libre', 'libre'],
+}
+const ATTENDU: Record<string, Record<string, string[]>> = {
+  priorite: OUVERT,
+  non: OUVERT,
+  strict: { S1: ['caché', 'caché', 'caché'], S2: ['caché', 'caché', 'caché'], S3: ['caché', 'caché'], S4: [P], S5: ['caché', 'caché', 'caché', 'caché'], S6: [P], S7: ['libre', 'libre', 'caché'] },
+}
+for (const [sonde, jouer] of Object.entries(SONDES)) {
+  for (const reglage of ['priorite', 'strict', 'non']) {
+    test(`${sonde} en mode ${reglage} : outil d un autre employé, à l offre puis à l appel`, async ($, on) => {
+      const m = await demarrerFiltre($, on, reglage)
+      avecOutils(m, 'cm', '"mcp__buffer__*"')
+      avecOutils(m, 'createur', '"mcp__claude_ai_ElevenLabs__*"')
+      avecOutils(m, 'marketeur', 'Buffer, "HubSpot social"')
+      expect(await jouer($, m)).toEqual(ATTENDU[reglage]![sonde]!)
+    })
+  }
 }
 
-test('EQUIPE_FILTRAGE=1 force le mode strict (le « oui » des bancs) malgré le store à non ; EQUIPE_FILTRAGE=0 le coupe malgré le store à oui', async ($, on) => {
+test('EQUIPE_FILTRAGE=1 force le mode strict (le « oui » des bancs) malgré le store à non, sans l écrire', async ($, on) => {
   const m = brancher(on)
+  m.store.set('filtrage', 'non')
   m.env.EQUIPE_FILTRAGE = '1'
   avecOutils(m, 'builder', '"vercel:*"', '[dev-builder]')
   on('session.compact', () => ({ skip: 'test' }))
   await demarrer($)
   await dire($, '@builder go')
   expect(await offre($, 'mcp__scrapling__fetch')).toBe(false)
-  expect(m.store.get('filtrage')).toBeUndefined()
+  expect(m.store.get('filtrage')).toBe('non')
 })
 
 test('EQUIPE_FILTRAGE=0 coupe le filtrage malgré le store à oui', async ($, on) => {
