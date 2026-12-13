@@ -222,7 +222,7 @@ export const register: Register = (on, options) => {
       const horsBoite = cleDeLAppele === undefined && agitMcp(outil) && !outilOffert(outil, await boiteDe($, cleRef))
       if (emp || horsBoite) {
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
-        const soumis = (horsBoite && (estPublication(outil) || estEnvoi(outil) || estDepense(outil))) || (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil)))
+        const soumis = (horsBoite && (estPublication(outil) || estEnvoi(outil) || estDepense(outil))) || (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estEnvoi(outil) || estDepense(outil)))
         const autorisee = soumis && (await consommerAccord($, cleRef, outil))
         const d = decider({ liberte: effective, cle: cleRef, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined, horsBoite })
         if (d.refuser !== undefined) {

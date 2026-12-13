@@ -188,6 +188,19 @@ test('envoi dans un sous-agent : le refus dit d écrire « ok envoie » dans le 
   expect(decider({ ...sc, outil: 'mcp__claude_ai_Gmail__reply', autorisationPublication: false, enSousAgent: true }).refuser).toContain('« ok envoie »')
 })
 
+const REFUS_ENVOI_APPELE = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+
+test('appelé autonome : un envoi attend « ok envoie », même s il dépense (Raylight send_feedback) ; titulaire hors appel et appelé demande-d-abord inchangés', () => {
+  const marketeur = { liberte: 'autonome', cle: 'marketeur', autorisationPublication: false, enSousAgent: true } as const
+  const mail = 'mcp__claude_ai_HubSpot__manage_marketing_email'
+  expect(decider({ ...marketeur, outil: mail })).toEqual({ refuser: REFUS_ENVOI_APPELE })
+  expect(decider({ ...marketeur, outil: mail, autorisationPublication: true })).toEqual({})
+  expect(decider({ ...marketeur, cle: 'createur', outil: 'mcp__claude_ai_Raylight__send_feedback' })).toEqual({ refuser: REFUS_ENVOI_APPELE })
+  expect(decider({ ...marketeur, cle: 'createur', outil: 'mcp__claude_ai_Raylight__send_feedback', autorisationPublication: true })).toEqual({})
+  expect(decider({ ...marketeur, outil: mail, enSousAgent: false })).toEqual({})
+  expect(decider({ ...sc, outil: mail, autorisationPublication: false, enSousAgent: true })).toEqual({ refuser: REFUS_ENVOI_APPELE })
+})
+
 test('estAccordEnvoi : « ok envoie » en tête seulement, « ok publie » n en est pas un', () => {
   expect(estAccordEnvoi('ok envoie')).toBe(true)
   expect(estAccordEnvoi('Ok, envoie !')).toBe(true)
