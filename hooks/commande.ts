@@ -25,7 +25,7 @@ const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as str
 
 export const SPEC_OUTIL = {
   name: 'demander_a',
-  description: "Demande un rendu à un autre employé de l'équipe (ex. le Créateur pour une palette ou un logo) : il travaille dans un sous-agent avec sa fiche et ses règles, et son rendu te revient en texte (résultat de l'outil, ou message du fil s'il tarde). Tu restes l'employé en place : finalise ensuite toi-même. Si le rendu n'est pas prêt en quelques secondes, l'outil le dit et le rendu arrive ensuite dans ce fil : attends-le sans le redemander. Pas dans un sous-agent, 3 appels par message au plus.",
+  description: "Demande un rendu à un autre employé de l'équipe (ex. le Créateur pour une palette ou un logo) : il travaille dans un sous-agent avec sa fiche et ses règles, et son rendu te revient en texte (résultat de l'outil, ou message du fil s'il tarde). L'employé en place ne change pas (sans titulaire, c'est Antoine qui demande) : finalise ensuite toi-même. Si le rendu n'est pas prêt en quelques secondes, l'outil le dit et le rendu arrive ensuite dans ce fil : attends-le sans le redemander. Pas dans un sous-agent, 3 appels par message au plus.",
   isDeferred: true,
   inputSchema: {
     type: 'object',
@@ -122,7 +122,7 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
         return depasse ? n : n + 1
       })
       if (depasse) return { deny: REFUS_LIMITE }
-      const nomDemandeur = employe(demandeur)?.nom ?? String(demandeur)
+      const nomDemandeur = employe(demandeur)?.nom ?? 'Antoine'
       const appele = employe(cle)!
       const courte = tronquer(demande.replace(/\s+/g, ' '), 60)
       $.ui.toast(`↪ ${nomDemandeur} demande à ${appele.nom} : ${courte}`)
