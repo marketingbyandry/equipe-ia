@@ -338,6 +338,78 @@ test('l’accord est propre à l’employé refusé : celui du cm ne sert pas au
   expect(v[0]).toContain('Publication')
 })
 
+const REFUS_ENVOI_APPELE = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+const MAIL = 'mcp__claude_ai_HubSpot__manage_marketing_email'
+
+test('appelé autonome (Marketeur) : l’e-mailing HubSpot attend « ok envoie », « ok publie » ne suffit pas, puis un seul appel passe', async ($, on) => {
+  const v: any[] = []
+  const envoyer = async (id: string) => {
+    v.push((await $.tool.call({ tool: MAIL, agentId: id })).deny)
+  }
+  const m = await demarrerCommande($, on, 'builder', envoyer)
+  await demanderA($, { employe: 'marketeur', demande: 'newsletter' })
+  expect(v[0]).toBe(REFUS_ENVOI_APPELE)
+  await reponse($, 'en attente de ton accord')
+  // « ok publie » n'accorde pas un envoi, et périme le refus : il faut un nouveau refus avant « ok envoie ».
+  await dire($, 'ok publie')
+  await demanderA($, { employe: 'marketeur', demande: 'newsletter 2' })
+  expect(v[1]).toBe(REFUS_ENVOI_APPELE)
+  await reponse($, 'toujours en attente')
+  await dire($, 'ok envoie')
+  m.surSpawn = async (id) => {
+    await envoyer(id)
+    await envoyer(id)
+    return RENDU
+  }
+  await demanderA($, { employe: 'marketeur', demande: 'newsletter 3' })
+  expect(v[2]).toBeUndefined()
+  expect(v[3]).toBe(REFUS_ENVOI_APPELE)
+  expect(m.appels.filter((a) => a.tool === MAIL)).toHaveLength(1)
+})
+
+test('appelé : Raylight send_feedback (envoi et dépense) affiche « ok envoie », le seul accord qui l’ouvre', async ($, on) => {
+  const v: any[] = []
+  await demarrerCommande($, on, 'builder', async (id) => {
+    v.push((await $.tool.call({ tool: 'mcp__claude_ai_Raylight__send_feedback', agentId: id })).deny)
+  })
+  await demanderA($, { employe: 'createur', demande: 'retour' })
+  expect(v[0]).toBe(REFUS_ENVOI_APPELE)
+  await dire($, 'ok publie')
+  await demanderA($, { employe: 'createur', demande: 'retour 2' })
+  expect(v[1]).toBe(REFUS_ENVOI_APPELE)
+  await dire($, 'ok envoie')
+  await demanderA($, { employe: 'createur', demande: 'retour 3' })
+  expect(v[2]).toBeUndefined()
+})
+
+test('titulaire autonome hors appel (Marketeur) : l’e-mailing HubSpot passe sans accord, comme en 0.6.1', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await dire($, '@marketeur prépare la newsletter')
+  expect((await $.tool.call({ tool: MAIL })).deny).toBeUndefined()
+  expect(m.appels.filter((a) => a.tool === MAIL)).toHaveLength(1)
+})
+
+test('appelé demande-d-abord (Service client) : envoi refusé avec « ok envoie », puis un seul appel passe, comme en 0.6.1', async ($, on) => {
+  const v: any[] = []
+  const repondre = async (id: string) => {
+    v.push((await $.tool.call({ tool: 'mcp__claude_ai_Gmail__reply', agentId: id })).deny)
+  }
+  const m = await demarrerCommande($, on, 'builder', repondre)
+  await demanderA($, { employe: 'service-client', demande: 'réponds au client' })
+  expect(v[0]).toBe(REFUS_ENVOI_APPELE)
+  await dire($, 'ok envoie')
+  m.surSpawn = async (id) => {
+    await repondre(id)
+    await repondre(id)
+    return RENDU
+  }
+  await demanderA($, { employe: 'service-client', demande: 'réponds au client 2' })
+  expect(v[1]).toBeUndefined()
+  expect(v[2]).toBe(REFUS_ENVOI_APPELE)
+  expect(m.appels.filter((a) => a.tool === 'mcp__claude_ai_Gmail__reply')).toHaveLength(1)
+})
+
 test('tour principal interrompu : l’attente est purgée, l’agent arrêté, la ligne « en cours » part', async ($, on) => {
   const m = brancher(on)
   m.surSpawn = () => new Promise<string>(() => undefined)

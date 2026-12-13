@@ -80,6 +80,8 @@ export function decider(o: { liberte: Liberte | null; cle: string | null; outil:
     return { refuser: o.outil === 'Bash' ? "Lecture seule : cette commande Bash n'est pas une lecture évidente (ls, cat, grep, git log/status/diff…), elle est refusée." : `Lecture seule : ${o.outil} est refusé (seuls les outils de lecture sont permis).` }
   if (o.enSousAgent && !o.autorisationPublication) {
     if (estPublication(o.outil)) return { refuser: REFUS_PUBLICATION_SOUS_AGENT }
+    // Avant la dépense : un outil qui envoie et dépense (Raylight send_feedback) ne s'ouvre que par « ok envoie » (majAccords trie par estEnvoi).
+    if (estEnvoi(o.outil)) return { refuser: REFUS_ENVOI_SOUS_AGENT }
     if (estDepense(o.outil)) return { refuser: REFUS_DEPENSE_SOUS_AGENT }
   }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
