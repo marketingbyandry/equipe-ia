@@ -78,7 +78,7 @@ async function initialiser($: Dollar, cwd: string): Promise<void> {
   proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
   proc.aPrevenu = false
   proc.releve = (await $.env.get('EQUIPE_RELEVE_AGENTS')) === '1'
-  proc.projet =nomProjet(cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
+  proc.projet = nomProjet(cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
   await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
   await $.tool.register(SPEC_OUTIL)
   await enregistrerEquipe($)
@@ -237,8 +237,8 @@ export const register: Register = (on, options) => {
       }
     } catch (err) {
       log($, 'tool.call', err)
-      // Un doute sur un sous-agent appelé : on refuse, on ne laisse pas passer.
-      if (e.agentId !== undefined && (proc.appeles.size > 0 || proc.agents.size > 0)) return { deny: 'Contrôle de liberté impossible pour ce sous-agent appelé : refusé par prudence.' }
+      // Un doute sur un sous-agent dès qu'un appel a eu lieu (liste des agents illisible…) : on refuse, on ne laisse pas passer.
+      if (e.agentId !== undefined && (proc.appeles.size > 0 || proc.agents.size > 0)) return { deny: 'Contrôle de liberté impossible pour ce sous-agent : refusé par prudence.' }
     }
     const ran = await next(sortant)
     try {

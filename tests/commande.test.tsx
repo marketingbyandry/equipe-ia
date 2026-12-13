@@ -596,6 +596,64 @@ test('sans titulaire, rien n’est contrôlé pour l’Explore : il publie penda
   expect((await $.tool.call({ ...POST, agentId: 'ag1' })).deny).toContain('Publication')
 })
 
+// Sondes P1, P2, P4 et P6 de la relecture du 12/12 : la garde dans les trois états de l'appel (en cours, fini, expiré).
+const ecrire = ($: any, agentId: string) => $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId })
+
+test('après un appel rendu normalement, l’enfant de l’appelé reste refusé ; hors appel, un sous-agent absent de la liste passe', async ($, on) => {
+  const m = await demarrerCommande($, on)
+  const r = await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(r.text ?? r.result).toContain('Palette')
+  m.agents.push({ id: 'ag-fork', description: 'skill en fork', type: 'general-purpose', status: 'running', kind: 'local_agent', parentId: 'ag1' })
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-etranger' })).deny).toBeUndefined()
+  expect((await ecrire($, 'ag-fork')).deny).toContain('lancé depuis un employé appelé')
+})
+
+test('liste des agents illisible après un appel fini : l’Explore est refusé par prudence, sans être dit appelé ; l’appelé connu et la session principale passent', async ($, on) => {
+  const m = await demarrerCommande($, on, 'builder', () => undefined, (m) => m.agents.push(explore()))
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  m.agentsEnPanne = true
+  const refus = (await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag-explore' })).deny
+  expect(refus).toContain('Contrôle de liberté impossible')
+  expect(refus).not.toContain('appelé')
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag1' })).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Read', file_path: '/x' })).deny).toBeUndefined()
+})
+
+// Le fork d'un appelé qui reprend la description de son parent : sans le contrôle de filiation d'abord, il serait pris pour l'appelé.
+function forkMemeDescription(m: any, $: any, verdicts: any[], rendu: () => Promise<string>) {
+  m.surSpawn = async (id: string, e: any) => {
+    await $.tool.call({ tool: 'Skill', skill: 'x', agentId: id })
+    m.agents.push({ id: 'ag-fork', description: e.description, type: 'general-purpose', status: 'running', kind: 'local_agent', parentId: id })
+    verdicts.push((await ecrire($, 'ag-fork')).deny)
+    return rendu()
+  }
+}
+
+test('pendant un appel, un fork de l’appelé qui reprend sa description est refusé (il n’est pas pris pour l’appelé)', async ($, on) => {
+  const m = brancher(on)
+  const v: any[] = []
+  forkMemeDescription(m, $, v, async () => RENDU)
+  await demarrer($)
+  await dire($, '@builder travaille')
+  await demanderA($, { employe: 'createur', demande: 'palette' })
+  expect(v[0]).toContain('lancé depuis un employé appelé')
+})
+
+test('un fork de l’appelé qui reprend sa description reste refusé après le délai dépassé, comme l’appelé', async ($, on) => {
+  const m = brancher(on)
+  const v: any[] = []
+  forkMemeDescription(m, $, v, () => new Promise<string>(() => undefined))
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.advance(5001)
+  await appel
+  await m.horloge.advance(10 * 60 * 1000)
+  expect(v[0]).toContain('lancé depuis un employé appelé')
+  expect((await ecrire($, 'ag1')).deny).toContain('plus attendu')
+  expect((await ecrire($, 'ag-fork')).deny).toContain('lancé depuis un employé appelé')
+})
+
 test('délégation : le sous-agent reçoit la liberté la plus stricte entre l’appelant et l’appelé', async ($, on) => {
   const v: any[] = []
   const m = await demarrerCommande($, on, 'veilleur', async (id) => {

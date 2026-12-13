@@ -117,14 +117,15 @@ export async function identifierSousAgent($: Dollar, agentId: string | undefined
   if (connu !== undefined) return { cle: connu }
   if (proc.appeles.size === 0 && proc.agents.size === 0) return { cle: null }
   const info = (await $.agent.list()).find((a) => a.id === agentId)
+  // Un seul niveau : l'enfant d'un appelé (skill en fork) n'agit pas, que l'appel soit en cours, fini ou expiré (un appelé expiré reste dans proc.agents).
+  // Contrôlé avant la description : un fork qui reprend celle de son parent serait sinon pris pour l'appelé.
+  if (info?.parentId !== undefined && proc.agents.has(info.parentId)) return { cle: null, refus: REFUS_ENFANT_APPELE }
   const appel = info && proc.appeles.get(info.description)
   if (appel !== undefined) {
     proc.agents.set(agentId, appel.cle)
     proc.planchers.set(agentId, appel.plancher)
     return { cle: appel.cle }
   }
-  // Un seul niveau : l'enfant d'un appelé (skill en fork) n'agit pas, que l'appel soit en cours, fini ou expiré.
-  if (info?.parentId !== undefined && (proc.agents.has(info.parentId) || proc.expires.has(info.parentId))) return { cle: null, refus: REFUS_ENFANT_APPELE }
   // Pendant un appel, un sous-agent qui n'est pas lancé par l'outil Agent (`spawnedBy` absent : le modèle ou Antoine ; demander_a passe par $.agent.spawn)
   // peut être un appelé pas encore identifié : refusé, il n'hérite pas de la liberté de l'appelant.
   if (proc.appeles.size > 0 && (info === undefined || info.spawnedBy !== undefined)) return { cle: null, refus: REFUS_NON_IDENTIFIE }
