@@ -87,8 +87,8 @@ export const REFUS_ACTION_SOUS_AGENT = 'Achat, déploiement, partage ou commande
 // Nom d'un outil MCP après son serveur, en minuscules (même découpe que les emprunts).
 const nomMcp = (outil: string): string => outil.split('__').slice(2).join('__').toLowerCase()
 const DESTRUCTION_MCP = /delete|remove|trash|destroy|purge/
-// Acheter, déployer, partager, et `exec`, la commande fourre-tout de PostHog (décision d'Antoine : elle peut envoyer, publier ou dépenser).
-const ACTION_ACCORD = /buy|purchase|checkout|transfer|deploy|promote|rollback|rolling_release|share|^exec$/
+// Acheter, déployer (dont faire pointer un alias de domaine, Vercel assign_alias), partager, et `exec`, la commande fourre-tout de PostHog (décision d'Antoine : elle peut envoyer, publier ou dépenser).
+const ACTION_ACCORD = /buy|purchase|checkout|transfer|deploy|promote|rollback|rolling_release|alias|share|^exec$/
 
 // Garde hors boîte, liste blanche : lire (même règle que la lecture seule) ou se connecter est libre, testé avant tout le reste ; tout autre outil MCP agit.
 export const agitMcp = (outil: string): boolean => outil.startsWith('mcp__') && !estAuth(outil) && !lectureMcp(outil)
@@ -97,7 +97,8 @@ export const agitMcp = (outil: string): boolean => outil.startsWith('mcp__') && 
 // L'envoi d'abord : seul « ok envoie » l'ouvre (majAccords trie par estEnvoi) ; le reste s'ouvre par « ok publie ».
 export function refusHorsBoite(outil: string): string | null {
   if (estEnvoi(outil)) return REFUS_ENVOI_SOUS_AGENT
-  if (estPublication(outil)) return REFUS_PUBLICATION_SOUS_AGENT
+  // Hors boîte, tout nom qui contient `publish` publie (Shopify theme_publish, publish-digital-product, artefacts publish_version).
+  if (estPublication(outil) || nomMcp(outil).includes('publish')) return REFUS_PUBLICATION_SOUS_AGENT
   if (estDepense(outil)) return REFUS_DEPENSE_SOUS_AGENT
   return ACTION_ACCORD.test(nomMcp(outil)) ? REFUS_ACTION_SOUS_AGENT : null
 }

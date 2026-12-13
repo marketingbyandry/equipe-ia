@@ -232,6 +232,10 @@ test('hors boîte : publier, envoyer (même programmé), dépenser, acheter, dé
   const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
   const accord: [string, string][] = [
     ['mcp__buffer__create_post', REFUS_PUBLICATION_SOUS_AGENT],
+    // `publish` dans le nom publie : thème et produit Shopify (boîte du Builder), artefact (dans aucune boîte).
+    ['mcp__plugin_small-business_shopify__theme_publish', REFUS_PUBLICATION_SOUS_AGENT],
+    ['mcp__plugin_small-business_shopify__publish-digital-product', REFUS_PUBLICATION_SOUS_AGENT],
+    ['mcp__claude-artifacts__publish_version', REFUS_PUBLICATION_SOUS_AGENT],
     ['mcp__claude_ai_Gmail__send_message', REFUS_ENVOI_SOUS_AGENT],
     ['mcp__plugin_small-business_slack__slack_schedule_message', REFUS_ENVOI_SOUS_AGENT],
     // Envoi et dépense : seul « ok envoie » l'ouvre (majAccords trie par estEnvoi), le refus le dit.
@@ -240,6 +244,8 @@ test('hors boîte : publier, envoyer (même programmé), dépenser, acheter, dé
     ['mcp__plugin_vercel_vercel__buy_domain', REFUS_ACTION_SOUS_AGENT],
     ['mcp__plugin_vercel_vercel__deploy_to_vercel', REFUS_ACTION_SOUS_AGENT],
     ['mcp__plugin_vercel_vercel__request_promote', REFUS_ACTION_SOUS_AGENT],
+    // Faire pointer un domaine vers un déploiement, comme request_promote.
+    ['mcp__plugin_vercel_vercel__assign_alias', REFUS_ACTION_SOUS_AGENT],
     ['mcp__claude_ai_Google_Drive__share_file', REFUS_ACTION_SOUS_AGENT],
     // Commande fourre-tout de PostHog (décision d'Antoine) : elle peut envoyer, publier ou dépenser.
     ['mcp__claude_ai_Posthog__exec', REFUS_ACTION_SOUS_AGENT],
@@ -256,8 +262,7 @@ test('hors boîte : tout ce qui n est ni lecture ni connexion avertit, sans bloq
   const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
   for (const outil of ['mcp__buffer__delete_post', 'mcp__claude_ai_Gmail__trash_message']) expect(decider({ ...builder, outil }).avertir).toContain('Destruction')
   // Hors des anciens motifs (ni publication, ni envoi, ni écriture) : l'ancienne liste noire les laissait passer sans rien.
-  // Un artefact naît privé : le publier avertit seulement, comme une écriture.
-  for (const outil of ['mcp__buffer__upload_asset', 'mcp__computer-use__left_click', 'mcp__claude_ai_HubSpot__manage_crm_objects', 'mcp__notion__notion-update-page', 'mcp__claude-artifacts__publish_version']) {
+  for (const outil of ['mcp__buffer__upload_asset', 'mcp__computer-use__left_click', 'mcp__claude_ai_HubSpot__manage_crm_objects', 'mcp__notion__notion-update-page']) {
     const d = decider({ ...builder, outil })
     expect(d.refuser).toBeUndefined()
     expect(d.avertir).toContain(`l'outil d'un autre employé (${outil})`)
@@ -290,14 +295,18 @@ test('hors boîte : lire ou se connecter est libre, testé avant tout le reste (
   expect(decider({ ...builder, outil: 'mcp__plugin_small-business_tiktok__smart_plus_ad_create' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
 })
 
-test('aucune garde plus lâche qu en 0.6.2 : appelé, CM et lecture seule gardent leurs refus sur les lectures libérées hors boîte', () => {
+test('aucune garde plus lâche qu en 0.6.2 : l appelé et le CM gardent leurs refus sur les lectures libérées hors boîte ; la lecture seule refuse toujours les écritures', () => {
   const createur = { liberte: 'autonome', cle: 'createur', autorisationPublication: false, enSousAgent: true } as const
   expect(decider({ ...createur, outil: 'mcp__claude_ai_Raylight__measure_screen' })).toEqual({ refuser: REFUS_DEPENSE_SOUS_AGENT })
   expect(decider({ ...createur, outil: 'mcp__plugin_small-business_tiktok__advertiser_info_get' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
   expect(decider({ ...cm, outil: 'mcp__plugin_small-business_tiktok__advertiser_info_get', autorisationPublication: false })).toEqual({ refuser: REFUS_CM })
-  // Lecture seule : même règle de lecture que la garde hors boîte ; une écriture reste refusée.
-  for (const outil of ['mcp__plugin_small-business_tiktok__report_integrated_get', 'mcp__claude_ai_Raylight__measure_screen']) expect(decider({ ...veilleur, outil, autorisationPublication: false })).toEqual({})
   for (const outil of ['mcp__plugin_small-business_tiktok__smart_plus_ad_create', 'mcp__x__set_budget', 'mcp__x__update_get']) expect(decider({ ...veilleur, outil, autorisationPublication: false }).refuser).toContain('Lecture seule')
+})
+
+// Conséquence voulue des points 1 et 5 de la relecture (une seule règle de lecture MCP) : refusées en lecture seule jusqu'en 0.6.2, ces lectures passent.
+// L'appelé reste plus strict (test précédent) : Raylight measure_screen y est une dépense, TikTok une publication.
+test('élargissement voulu : la lecture seule accepte les lectures TikTok (`_get` en fin de nom) et Raylight measure_screen', () => {
+  for (const outil of ['mcp__plugin_small-business_tiktok__report_integrated_get', 'mcp__plugin_small-business_tiktok__advertiser_info_get', 'mcp__claude_ai_Raylight__measure_screen']) expect(decider({ ...veilleur, outil, autorisationPublication: false })).toEqual({})
 })
 
 test('envoi programmé : un outil qui programme un envoi est un envoi (« ok envoie »), pas sa lecture', () => {
