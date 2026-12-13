@@ -18,7 +18,8 @@ const PUBLICATION_PREFIXES = ['mcp__plugin_small-business_tiktok__', 'mcp__claud
 // Lecture seule : liste blanche (tout ce qui n'y est pas est refusé).
 const OUTILS_LECTURE = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'mcp__equipe-ia__demander_a']
 // Testé sur le nom de l'outil seul (après le dernier `__`) : le nom du serveur ne blanchit rien.
-const MCP_LECTURE = /(^|[_-])(get|list|read|view)[_-]|search|fetch|query/
+// `_get` en fin de nom : lectures du connecteur TikTok for Business (advertiser_info_get, report_integrated_get) ; `measure_` : Raylight measure_screen.
+const MCP_LECTURE = /(^|[_-])(get|list|read|view|measure)[_-]|[_-]get$|search|fetch|query/
 // graphql et sql peuvent porter une mutation ou une écriture : jamais en lecture seule.
 export const MCP_ECRITURE = /graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec/
 const BASH_LECTURE = ['ls', 'cat', 'head', 'tail', 'grep', 'wc', 'pwd', 'echo', 'which', 'stat', 'du', 'df', 'diff', 'find', 'basename', 'dirname', 'realpath']
@@ -40,12 +41,17 @@ function bashLecture(commande: string): boolean {
   return commande.split(/&&|\|\||;|\|/).every((seg) => segmentLecture(seg.trim().split(/\s+/)))
 }
 
+// Lecture MCP : même règle pour la lecture seule et pour la garde hors boîte.
+function lectureMcp(outil: string): boolean {
+  const nom = outil.split('__').pop() ?? ''
+  return outil.startsWith('mcp__') && MCP_LECTURE.test(nom) && !MCP_ECRITURE.test(nom)
+}
+
 function lectureAutorisee(o: { outil: string; commande?: string; sousType?: string }): boolean {
   if (OUTILS_LECTURE.includes(o.outil)) return true
   if (o.outil === 'Agent') return true
   if (o.outil === 'Bash') return bashLecture(o.commande ?? '')
-  const nom = o.outil.split('__').pop() ?? ''
-  return o.outil.startsWith('mcp__') && MCP_LECTURE.test(nom) && !MCP_ECRITURE.test(nom)
+  return lectureMcp(o.outil)
 }
 
 // `git` suivi d'options éventuelles (`-C dir`, `-c k=v`, `--no-pager`) puis de la sous-commande.
@@ -66,23 +72,35 @@ export const estDepense = (outil: string): boolean => !estAuth(outil) && DEPENSE
 export const REFUS_ENVOI = 'Envoi à valider : clique « Autoriser un envoi » dans /equipe ou réponds en commençant par « ok envoie »'
 export const REFUS_ENVOI_SOUS_AGENT = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
 
-// Envoi : mail (le brouillon `create_draft` reste permis), e-mailing HubSpot, puis tout outil MCP qui envoie ou programme (send, survey, reply, respond, schedule_campaign ; hors lecture) : `manage_campaign_objects` reste une écriture de CRM, pas un envoi.
+// Envoi : mail (le brouillon `create_draft` reste permis), e-mailing HubSpot, puis tout outil MCP qui envoie ou programme un envoi (send, survey, reply, respond, schedule : Slack slack_schedule_message, schedule_campaign ; hors lecture) : `manage_campaign_objects` reste une écriture de CRM, pas un envoi.
 const ENVOI = ['mcp__claude_ai_Gmail__send_message', 'mcp__claude_ai_Gmail__reply', 'mcp__claude_ai_Gmail__forward', 'mcp__claude_ai_HubSpot__manage_marketing_email']
 export const estEnvoi = (outil: string): boolean => {
   if (ENVOI.some((x) => x.toLowerCase() === outil.toLowerCase())) return true
   const nom = (outil.split('__').pop() ?? '').toLowerCase()
-  return outil.startsWith('mcp__') && /send|survey|reply|respond|schedule_campaign/.test(nom) && !/(^|[_-])(get|list|read|view)[_-]|search/.test(nom)
+  return outil.startsWith('mcp__') && /send|survey|reply|respond|schedule/.test(nom) && !/(^|[_-])(get|list|read|view)[_-]|search/.test(nom)
 }
 
 export const REFUS_AGENT_SOUS_AGENT = 'Un seul niveau : un employé appelé ne lance pas de sous-agent (outil Agent refusé).'
 
+export const REFUS_ACTION_SOUS_AGENT = 'Achat, déploiement, partage ou commande fourre-tout (exec) à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+
 // Nom d'un outil MCP après son serveur, en minuscules (même découpe que les emprunts).
 const nomMcp = (outil: string): string => outil.split('__').slice(2).join('__').toLowerCase()
 const DESTRUCTION_MCP = /delete|remove|trash|destroy|purge/
+// Acheter, déployer, partager, et `exec`, la commande fourre-tout de PostHog (décision d'Antoine : elle peut envoyer, publier ou dépenser).
+const ACTION_ACCORD = /buy|purchase|checkout|transfer|deploy|promote|rollback|rolling_release|share|^exec$/
 
-// Outil MCP qui agit (publier, envoyer, dépenser, détruire, écrire selon MCP_ECRITURE) : hors de la boîte de référence, il passe par la garde `horsBoite`.
-export const agitMcp = (outil: string): boolean =>
-  outil.startsWith('mcp__') && (estPublication(outil) || estEnvoi(outil) || estDepense(outil) || DESTRUCTION_MCP.test(nomMcp(outil)) || MCP_ECRITURE.test(nomMcp(outil)))
+// Garde hors boîte, liste blanche : lire (même règle que la lecture seule) ou se connecter est libre, testé avant tout le reste ; tout autre outil MCP agit.
+export const agitMcp = (outil: string): boolean => outil.startsWith('mcp__') && !estAuth(outil) && !lectureMcp(outil)
+
+// Outil qui agit hors boîte et attend l'accord : le refus à montrer, ou null (avertissement seulement).
+// L'envoi d'abord : seul « ok envoie » l'ouvre (majAccords trie par estEnvoi) ; le reste s'ouvre par « ok publie ».
+export function refusHorsBoite(outil: string): string | null {
+  if (estEnvoi(outil)) return REFUS_ENVOI_SOUS_AGENT
+  if (estPublication(outil)) return REFUS_PUBLICATION_SOUS_AGENT
+  if (estDepense(outil)) return REFUS_DEPENSE_SOUS_AGENT
+  return ACTION_ACCORD.test(nomMcp(outil)) ? REFUS_ACTION_SOUS_AGENT : null
+}
 
 // `horsBoite` : l'outil n'est pas dans la boîte de référence (titulaire, ou Chef sans titulaire : socle, fiche, emprunts) ; calculé sans le mode de filtrage.
 export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; sousType?: string; autorisationPublication: boolean; enSousAgent?: boolean; horsBoite?: boolean }): Decision {
@@ -97,13 +115,12 @@ export function decider(o: { liberte: Liberte | null; cle: string | null; outil:
   }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'demande-d-abord' && estEnvoi(o.outil) && !o.autorisationPublication) return { refuser: o.enSousAgent ? REFUS_ENVOI_SOUS_AGENT : REFUS_ENVOI }
-  // Outil MCP d'un autre employé, quel que soit le filtrage (en strict il était caché, en priorité il est offert) :
-  // publier, envoyer ou dépenser attend l'accord (« ok publie », « ok envoie » pour un envoi) ; détruire ou écrire avertit sans bloquer.
-  if (o.horsBoite) {
-    const refus = estPublication(o.outil) ? REFUS_PUBLICATION_SOUS_AGENT : estEnvoi(o.outil) ? REFUS_ENVOI_SOUS_AGENT : estDepense(o.outil) ? REFUS_DEPENSE_SOUS_AGENT : null
+  // Outil MCP d'un autre employé, quel que soit le filtrage (en strict il était caché, en priorité il est offert), en liste blanche :
+  // lire ou se connecter est libre ; publier, envoyer (même programmé), dépenser, acheter, déployer, partager ou exec attend l'accord ; le reste avertit sans bloquer.
+  if (o.horsBoite && agitMcp(o.outil)) {
+    const refus = refusHorsBoite(o.outil)
     if (refus !== null) return o.autorisationPublication ? {} : { refuser: refus }
-    if (DESTRUCTION_MCP.test(nomMcp(o.outil))) return { avertir: `Destruction avec l'outil d'un autre employé (${o.outil}) : vérifie avant de continuer.` }
-    if (MCP_ECRITURE.test(nomMcp(o.outil))) return { avertir: `Écriture avec l'outil d'un autre employé (${o.outil}).` }
+    return { avertir: DESTRUCTION_MCP.test(nomMcp(o.outil)) ? `Destruction avec l'outil d'un autre employé (${o.outil}) : vérifie avant de continuer.` : `Action avec l'outil d'un autre employé (${o.outil}) : ni lecture ni connexion, vérifie avant de continuer.` }
   }
   // Troisième garde-fou, pour tous les employés (décision d'Antoine du 09/12) : publier, envoyer/dépenser, détruire.
   if (o.outil === 'Bash' && DESTRUCTIF.test(o.commande ?? '')) return { avertir: 'Commande destructrice : vérifie avant de continuer.' }

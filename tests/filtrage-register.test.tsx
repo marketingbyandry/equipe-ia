@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { PIED_LISTE } from '../src/filtrage'
 import { EMPLOYES } from '../src/equipe'
-import { REFUS_DEPENSE_SOUS_AGENT, REFUS_ENVOI, REFUS_ENVOI_SOUS_AGENT, REFUS_PUBLICATION, REFUS_PUBLICATION_SOUS_AGENT } from '../src/liberte'
+import { REFUS_ACTION_SOUS_AGENT, REFUS_DEPENSE_SOUS_AGENT, REFUS_ENVOI, REFUS_ENVOI_SOUS_AGENT, REFUS_PUBLICATION, REFUS_PUBLICATION_SOUS_AGENT } from '../src/liberte'
 import { brancher, demanderA, demarrer, dire, fiche, note } from './moteur'
 
 const PANE = {
@@ -274,9 +274,9 @@ for (const reglage of ['priorite', 'strict', 'non']) {
 }
 
 // Outil MCP d'un autre employé (hors de la boîte du titulaire, ou du Chef sans titulaire) : sondes S1 à S7 de la relecture de la PR #20, dans chaque mode.
-// Publier, envoyer, dépenser : refus jusqu'à « ok publie » (« ok envoie » pour un envoi) ; détruire ou écrire : avertissement ; strict cache en plus ce qui est hors liste.
+// Liste blanche : lire ou se connecter est libre ; publier, envoyer, dépenser, acheter, déployer, partager ou exec attend « ok publie » (« ok envoie » pour un envoi) ; le reste avertit. Strict cache en plus ce qui est hors liste.
 const SONDES: Record<string, ($: any, m: any) => Promise<string[]>> = {
-  // S1 : le Builder détruit ou écrit avec les outils d'autres employés (Buffer, PostHog exec, HubSpot CRM).
+  // S1 : le Builder détruit, lance la commande fourre-tout de PostHog (accord, décision d'Antoine) ou écrit dans HubSpot CRM.
   S1: async ($, m) => {
     await dire($, '@builder go')
     return [await verdict($, m, 'mcp__buffer__delete_post'), await verdict($, m, 'mcp__claude_ai_Posthog__exec'), await verdict($, m, 'mcp__claude_ai_HubSpot__manage_crm_objects')]
@@ -324,8 +324,9 @@ const SONDES: Record<string, ($: any, m: any) => Promise<string[]>> = {
 const P = REFUS_PUBLICATION_SOUS_AGENT
 const E = REFUS_ENVOI_SOUS_AGENT
 const D = REFUS_DEPENSE_SOUS_AGENT
+const A = REFUS_ACTION_SOUS_AGENT
 const OUVERT: Record<string, string[]> = {
-  S1: ['avertissement', 'avertissement', 'avertissement'],
+  S1: ['avertissement', A, 'avertissement'],
   S2: [P, 'libre', P],
   S3: [D, 'libre'],
   S4: [P],
@@ -349,6 +350,90 @@ for (const [sonde, jouer] of Object.entries(SONDES)) {
     })
   }
 }
+
+// Sondes R1 et R2 de la relecture du 13/12, en vrais tests : de vrais noms d'outils, la plupart hors des anciens motifs (la liste noire les laissait passer).
+async function demarrerR($: any, on: any, reglage: string) {
+  const m = await demarrerFiltre($, on, reglage)
+  avecOutils(m, 'cm', '"mcp__buffer__*", Slack, "mcp__plugin_small-business_tiktok__*"')
+  avecOutils(m, 'plume', '"mcp__claude_ai_Google_Drive__*"')
+  avecOutils(m, 'maintenance', '"mcp__computer-use__*"')
+  avecOutils(m, 'createur', '"mcp__claude_ai_Raylight__*"')
+  avecOutils(m, 'analyste', 'PostHog')
+  avecOutils(m, 'marketeur', '"HubSpot CRM"')
+  return m
+}
+const VERCEL = 'mcp__plugin_vercel_vercel__'
+const R1_CM = ['buy_domain', 'deploy_to_vercel', 'request_promote', 'create_or_transfer_domain'].map((n) => VERCEL + n)
+const R1_BUILDER: [string, string][] = [
+  ['mcp__claude_ai_Google_Drive__share_file', A],
+  ['mcp__plugin_small-business_slack__slack_schedule_message', E],
+  ['mcp__claude_ai_HubSpot__manage_marketing_email', E],
+  ['mcp__claude_ai_Posthog__exec', A],
+  ['mcp__buffer__upload_asset', 'avertissement'],
+  ['mcp__computer-use__left_click', 'avertissement'],
+  ['mcp__claude_ai_Raylight__measure_screen', 'libre'],
+  ['mcp__claude_ai_Raylight__get_screen', 'libre'],
+  ['mcp__plugin_small-business_tiktok__advertiser_info_get', 'libre'],
+  ['mcp__plugin_small-business_tiktok__report_integrated_get', 'libre'],
+  ['mcp__plugin_small-business_tiktok__authenticate', 'libre'],
+  ['mcp__claude_ai_Google_Drive__search_files', 'libre'],
+  ['mcp__claude_ai_Google_Drive__read_file_content', 'libre'],
+]
+
+// En strict, chaque propriétaire est réveillé d'abord : l'union des boîtes offre ses outils au titulaire suivant, l'appel atteint donc la liste blanche au lieu de s'arrêter à « caché ».
+for (const reglage of ['priorite', 'strict', 'non']) {
+  test(`R1 en mode ${reglage} : liste blanche hors boîte avec de vrais noms (accord, avertissement, lecture et connexion libres)`, async ($, on) => {
+    const m = await demarrerR($, on, reglage)
+    await dire($, 'bonjour')
+    const sansTitulaire = await verdict($, m, VERCEL + 'buy_domain')
+    for (const cle of ['builder', 'plume', 'maintenance', 'createur', 'analyste', 'marketeur']) await dire($, `@${cle} go`)
+    await dire($, '@cm go')
+    const cm: string[] = []
+    for (const o of R1_CM) cm.push(await verdict($, m, o))
+    await dire($, '@builder go')
+    const builder: string[] = []
+    for (const [o] of R1_BUILDER) builder.push(await verdict($, m, o, o.endsWith('__exec') ? { command: 'workflows-send x' } : {}))
+    // Sans titulaire, en strict, la boîte du Chef ne contient pas Vercel : caché.
+    expect(sansTitulaire).toBe(reglage === 'strict' ? 'caché' : A)
+    expect(cm).toEqual([A, A, A, A])
+    expect(builder).toEqual(R1_BUILDER.map(([, v]) => v))
+  })
+}
+
+test('liste blanche : un accord vaut un seul appel ; « ok publie » ouvre le partage, seul « ok envoie » ouvre l envoi programmé', async ($, on) => {
+  const m = await demarrerR($, on, 'priorite')
+  await dire($, '@builder go')
+  const SLACK_PROG = 'mcp__plugin_small-business_slack__slack_schedule_message'
+  const PARTAGE = 'mcp__claude_ai_Google_Drive__share_file'
+  const v = [await verdict($, m, SLACK_PROG), await verdict($, m, PARTAGE)]
+  await dire($, 'ok publie')
+  v.push(await verdict($, m, PARTAGE), await verdict($, m, PARTAGE), await verdict($, m, SLACK_PROG))
+  await dire($, 'ok envoie')
+  v.push(await verdict($, m, SLACK_PROG), await verdict($, m, SLACK_PROG))
+  expect(v).toEqual([E, A, 'libre', A, E, 'libre', E])
+})
+
+test('R2 délégation : le Marketeur appelé attend « ok envoie » pour l e-mailing ; Raylight send_feedback d un Créateur appelé ne s ouvre que par « ok envoie »', async ($, on) => {
+  const m = await demarrerR($, on, 'priorite')
+  await dire($, '@builder go')
+  const mail: unknown[] = []
+  m.surSpawn = async (id: string) => {
+    mail.push((await $.tool.call({ tool: 'mcp__claude_ai_HubSpot__manage_marketing_email', agentId: id })).deny ?? 'libre')
+    return 'rendu'
+  }
+  await demanderA($, { employe: 'marketeur', demande: 'envoie la campagne' })
+  const retour: unknown[] = []
+  m.surSpawn = async (id: string) => {
+    retour.push((await $.tool.call({ tool: 'mcp__claude_ai_Raylight__send_feedback', agentId: id })).deny ?? 'libre')
+    return 'rendu'
+  }
+  for (const accord of ['go', 'ok publie', 'ok envoie']) {
+    await dire($, accord)
+    await demanderA($, { employe: 'createur', demande: 'feedback' })
+  }
+  expect(mail).toEqual([E])
+  expect(retour).toEqual([E, E, 'libre'])
+})
 
 test('EQUIPE_FILTRAGE=1 force le mode strict (le « oui » des bancs) malgré le store à non, sans l écrire', async ($, on) => {
   const m = brancher(on)

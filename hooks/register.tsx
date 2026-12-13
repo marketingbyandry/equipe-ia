@@ -6,7 +6,7 @@ import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
 import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
-import { agitMcp, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, plusStricte } from '../src/liberte'
+import { agitMcp, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, plusStricte, refusHorsBoite } from '../src/liberte'
 import { estPassage, suggerer } from '../src/suggestion'
 import { lireFiche } from '../src/vault'
 import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
@@ -216,13 +216,13 @@ export const register: Register = (on, options) => {
       const emp = employe(cleDeLAppele ?? (await read($, titulaire)))
       const effective = (cleDeLAppele !== undefined && emp ? plusStricte(plusStricte(emp.liberte, (await lireFiche(fsDe($), proc.vault, emp.cle)).liberte), proc.planchers.get(e.agentId!) ?? 'autonome') : ((await read($, libertePosee)) ?? emp?.liberte ?? null)) as Liberte | null
       const outil: string = e.tool
-      // Outil MCP qui agit, hors de la boîte de référence (titulaire, ou Chef sans titulaire comme pour figerSocle) : garde hors boîte, quel que soit le mode de filtrage.
+      // Outil MCP qui agit (ni lecture ni connexion), hors de la boîte de référence (titulaire, ou Chef sans titulaire comme pour figerSocle) : garde hors boîte, quel que soit le mode de filtrage.
       // Un appelé de demander_a n'y passe pas : ses outils viennent de son type.
       const cleRef = emp?.cle ?? 'chef'
       const horsBoite = cleDeLAppele === undefined && agitMcp(outil) && !outilOffert(outil, await boiteDe($, cleRef))
       if (emp || horsBoite) {
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
-        const soumis = (horsBoite && (estPublication(outil) || estEnvoi(outil) || estDepense(outil))) || (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estEnvoi(outil) || estDepense(outil)))
+        const soumis = (horsBoite && refusHorsBoite(outil) !== null) || (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estEnvoi(outil) || estDepense(outil)))
         const autorisee = soumis && (await consommerAccord($, cleRef, outil))
         const d = decider({ liberte: effective, cle: cleRef, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined, horsBoite })
         if (d.refuser !== undefined) {

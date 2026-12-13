@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { plusStricte, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, REFUS_DEPENSE_SOUS_AGENT, REFUS_ENVOI_SOUS_AGENT, REFUS_PUBLICATION_SOUS_AGENT } from '../src/liberte'
+import { plusStricte, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, REFUS_ACTION_SOUS_AGENT, REFUS_DEPENSE_SOUS_AGENT, REFUS_ENVOI_SOUS_AGENT, REFUS_PUBLICATION_SOUS_AGENT } from '../src/liberte'
 
 const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou réponds en commençant par « ok publie »'
 const cm = { liberte: 'demande-d-abord', cle: 'cm' } as const
@@ -227,18 +227,88 @@ test('accord nié : « ok publie pas » et « ok envoie pas » ne valent pas acc
   expect(estAccordEnvoi('ok envoie la réponse')).toBe(true)
 })
 
-test('hors boîte : publier, envoyer ou dépenser attend l accord ; détruire ou écrire avertit sans bloquer ; lire est libre', () => {
+// Liste blanche hors boîte (relecture du 13/12), avec de vrais noms d'outils.
+test('hors boîte : publier, envoyer (même programmé), dépenser, acheter, déployer, partager ou exec attend l accord, un seul appel', () => {
   const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
-  expect(decider({ ...builder, outil: 'mcp__buffer__create_post' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
-  expect(decider({ ...builder, outil: 'mcp__claude_ai_Gmail__send_message' })).toEqual({ refuser: REFUS_ENVOI_SOUS_AGENT })
-  expect(decider({ ...builder, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).toEqual({ refuser: REFUS_DEPENSE_SOUS_AGENT })
-  // Avec l'accord, l'appel passe sans avertissement de plus.
-  expect(decider({ ...builder, outil: 'mcp__buffer__create_post', autorisationPublication: true })).toEqual({})
-  expect(decider({ ...builder, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image', autorisationPublication: true })).toEqual({})
-  expect(decider({ ...builder, outil: 'mcp__buffer__delete_post' }).avertir).toContain('Destruction')
-  expect(decider({ ...builder, outil: 'mcp__claude_ai_Gmail__trash_message' }).avertir).toContain('Destruction')
-  for (const o of ['mcp__claude_ai_Posthog__exec', 'mcp__claude_ai_HubSpot__manage_crm_objects', 'mcp__notion__notion-update-page']) expect(decider({ ...builder, outil: o }).avertir).toContain('Écriture')
-  for (const o of ['mcp__buffer__list_posts', 'mcp__claude_ai_HubSpot__search_crm_objects', 'mcp__plugin_small-business_tiktok__authenticate']) expect(decider({ ...builder, outil: o })).toEqual({})
+  const accord: [string, string][] = [
+    ['mcp__buffer__create_post', REFUS_PUBLICATION_SOUS_AGENT],
+    ['mcp__claude_ai_Gmail__send_message', REFUS_ENVOI_SOUS_AGENT],
+    ['mcp__plugin_small-business_slack__slack_schedule_message', REFUS_ENVOI_SOUS_AGENT],
+    // Envoi et dépense : seul « ok envoie » l'ouvre (majAccords trie par estEnvoi), le refus le dit.
+    ['mcp__claude_ai_Raylight__send_feedback', REFUS_ENVOI_SOUS_AGENT],
+    ['mcp__claude_ai_ElevenLabs__creative_generate_image', REFUS_DEPENSE_SOUS_AGENT],
+    ['mcp__plugin_vercel_vercel__buy_domain', REFUS_ACTION_SOUS_AGENT],
+    ['mcp__plugin_vercel_vercel__deploy_to_vercel', REFUS_ACTION_SOUS_AGENT],
+    ['mcp__plugin_vercel_vercel__request_promote', REFUS_ACTION_SOUS_AGENT],
+    ['mcp__claude_ai_Google_Drive__share_file', REFUS_ACTION_SOUS_AGENT],
+    // Commande fourre-tout de PostHog (décision d'Antoine) : elle peut envoyer, publier ou dépenser.
+    ['mcp__claude_ai_Posthog__exec', REFUS_ACTION_SOUS_AGENT],
+  ]
+  for (const [outil, refus] of accord) {
+    expect(decider({ ...builder, outil })).toEqual({ refuser: refus })
+    // Avec l'accord, l'appel passe sans avertissement de plus.
+    expect(decider({ ...builder, outil, autorisationPublication: true })).toEqual({})
+  }
+  expect(REFUS_ACTION_SOUS_AGENT).toContain('« ok publie »')
+})
+
+test('hors boîte : tout ce qui n est ni lecture ni connexion avertit, sans bloquer ; une destruction le dit', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  for (const outil of ['mcp__buffer__delete_post', 'mcp__claude_ai_Gmail__trash_message']) expect(decider({ ...builder, outil }).avertir).toContain('Destruction')
+  // Hors des anciens motifs (ni publication, ni envoi, ni écriture) : l'ancienne liste noire les laissait passer sans rien.
+  // Un artefact naît privé : le publier avertit seulement, comme une écriture.
+  for (const outil of ['mcp__buffer__upload_asset', 'mcp__computer-use__left_click', 'mcp__claude_ai_HubSpot__manage_crm_objects', 'mcp__notion__notion-update-page', 'mcp__claude-artifacts__publish_version']) {
+    const d = decider({ ...builder, outil })
+    expect(d.refuser).toBeUndefined()
+    expect(d.avertir).toContain(`l'outil d'un autre employé (${outil})`)
+  }
+})
+
+test('hors boîte : lire ou se connecter est libre, testé avant tout le reste (lectures TikTok Ads, Raylight measure_screen)', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  const libres = [
+    'mcp__plugin_vercel_vercel__get_project',
+    'mcp__plugin_vercel_vercel__list_deployments',
+    'mcp__claude_ai_Google_Drive__search_files',
+    'mcp__claude_ai_Google_Drive__read_file_content',
+    'mcp__claude_ai_Google_Drive__list_shared_drives',
+    'mcp__claude_ai_HubSpot__search_crm_objects',
+    'mcp__buffer__list_posts',
+    'mcp__plugin_vercel_vercel__authenticate',
+    'mcp__plugin_small-business_tiktok__authenticate',
+    'mcp__plugin_small-business_tiktok__complete_authentication',
+    // Noms réels du connecteur TikTok for Business : la lecture finit par `_get`.
+    'mcp__plugin_small-business_tiktok__advertiser_info_get',
+    'mcp__plugin_small-business_tiktok__report_integrated_get',
+    'mcp__plugin_small-business_tiktok__pixel_list_get',
+    'mcp__plugin_small-business_tiktok__file_image_ad_search',
+    'mcp__claude_ai_Raylight__measure_screen',
+    'mcp__claude_ai_Raylight__get_screen',
+  ]
+  for (const outil of libres) expect(decider({ ...builder, outil })).toEqual({})
+  // Une écriture TikTok reste une publication.
+  expect(decider({ ...builder, outil: 'mcp__plugin_small-business_tiktok__smart_plus_ad_create' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
+})
+
+test('aucune garde plus lâche qu en 0.6.2 : appelé, CM et lecture seule gardent leurs refus sur les lectures libérées hors boîte', () => {
+  const createur = { liberte: 'autonome', cle: 'createur', autorisationPublication: false, enSousAgent: true } as const
+  expect(decider({ ...createur, outil: 'mcp__claude_ai_Raylight__measure_screen' })).toEqual({ refuser: REFUS_DEPENSE_SOUS_AGENT })
+  expect(decider({ ...createur, outil: 'mcp__plugin_small-business_tiktok__advertiser_info_get' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
+  expect(decider({ ...cm, outil: 'mcp__plugin_small-business_tiktok__advertiser_info_get', autorisationPublication: false })).toEqual({ refuser: REFUS_CM })
+  // Lecture seule : même règle de lecture que la garde hors boîte ; une écriture reste refusée.
+  for (const outil of ['mcp__plugin_small-business_tiktok__report_integrated_get', 'mcp__claude_ai_Raylight__measure_screen']) expect(decider({ ...veilleur, outil, autorisationPublication: false })).toEqual({})
+  for (const outil of ['mcp__plugin_small-business_tiktok__smart_plus_ad_create', 'mcp__x__set_budget', 'mcp__x__update_get']) expect(decider({ ...veilleur, outil, autorisationPublication: false }).refuser).toContain('Lecture seule')
+})
+
+test('envoi programmé : un outil qui programme un envoi est un envoi (« ok envoie »), pas sa lecture', () => {
+  expect(estEnvoi('mcp__plugin_small-business_slack__slack_schedule_message')).toBe(true)
+  expect(estEnvoi('mcp__plugin_small-business_slack__slack_list_scheduled_messages')).toBe(false)
+  // Le CM (demande-d-abord) attend donc aussi « ok envoie » pour programmer un message.
+  expect(decider({ ...cm, outil: 'mcp__plugin_small-business_slack__slack_schedule_message', autorisationPublication: false }).refuser).toContain('« ok envoie »')
+})
+
+test('hors boîte : dans la boîte, rien ; le CM garde son propre refus', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
   // Dans la boîte : rien de tout cela.
   expect(decider({ ...builder, outil: 'mcp__buffer__create_post', horsBoite: false })).toEqual({})
   expect(decider({ ...builder, outil: 'mcp__buffer__delete_post', horsBoite: false })).toEqual({})

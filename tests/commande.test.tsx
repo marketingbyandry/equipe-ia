@@ -654,18 +654,26 @@ test('un appelé dont la description a été réécrite (spawnedBy equipe-ia, no
   expect((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: 'ag-reecrit' })).deny).toContain('non identifié')
 })
 
-test('sans titulaire, rien n’est contrôlé pour l’Explore : il publie pendant l’appel comme hors appel ; l’appelé attend l’accord', async ($, on) => {
+// Sans titulaire, la garde « outil d'un autre employé » prend la boîte du Chef (PR #20) : Buffer en est hors, l'Explore attend donc l'accord, hors appel comme pendant l'appel.
+test('sans titulaire, l’Explore suit la garde hors boîte (boîte du Chef) : publier attend « ok publie », pendant l’appel comme hors appel ; l’appelé attend aussi l’accord', async ($, on) => {
   const m = brancher(on)
   m.agents.push(explore())
   m.surSpawn = () => new Promise<string>(() => undefined)
   await demarrer($)
   await dire($, 'go')
-  expect((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny).toBeUndefined()
+  const publier = async (agentId: string) => (await $.tool.call({ ...POST, agentId })).deny
+  expect(await publier('ag-explore')).toContain('Publication à valider')
+  await dire($, 'ok publie')
+  expect(await publier('ag-explore')).toBeUndefined()
   const appel = demanderA($, { employe: 'cm', demande: 'post' })
   await m.horloge.advance(5001)
   await appel
-  expect((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny).toBeUndefined()
-  expect((await $.tool.call({ ...POST, agentId: 'ag1' })).deny).toContain('Publication')
+  expect(await publier('ag-explore')).toContain('Publication à valider')
+  await dire($, 'ok publie')
+  expect(await publier('ag-explore')).toBeUndefined()
+  expect(await publier('ag-explore')).toContain('Publication à valider')
+  // L'accord de l'Explore (boîte du Chef) n'ouvre rien pour le CM appelé.
+  expect(await publier('ag1')).toContain('Publication')
 })
 
 // Sondes P1, P2, P4 et P6 de la relecture du 12/12 : la garde dans les trois états de l'appel (en cours, fini, expiré).
