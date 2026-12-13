@@ -216,7 +216,7 @@ export const register: Register = (on, options) => {
       const outil: string = e.tool
       if (emp) {
         // L'autorisation se consomme dans le callback de update : deux publications parallèles, une seule passe.
-        const soumis = (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estDepense(outil)))
+        const soumis = (effective === 'demande-d-abord' && (estPublication(outil) || estEnvoi(outil))) || (cleDeLAppele !== undefined && (estPublication(outil) || estEnvoi(outil) || estDepense(outil)))
         const autorisee = soumis && (await consommerAccord($, emp.cle, outil))
         const d = decider({ liberte: effective, cle: emp.cle, outil, commande: e.tool === 'Bash' ? e.command : undefined, sousType: e.tool === 'Agent' ? e.subagent_type : undefined, autorisationPublication: autorisee, enSousAgent: cleDeLAppele !== undefined })
         if (d.refuser !== undefined) {
