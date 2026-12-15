@@ -435,6 +435,49 @@ test('R2 délégation : le Marketeur appelé attend « ok envoie » pour l e-mai
   expect(retour).toEqual([E, E, 'libre'])
 })
 
+// Outils qui publient ou envoient sans que leur nom le dise toujours, d'après leur documentation (blocage du 15/12). Un test par outil, joué par le moteur, avec une vraie lecture du même service.
+// Noms relevés dans les listes d'outils de cette machine (HubSpot, Shopify) ou dans la documentation du serveur branché (Klaviyo, Slack : jamais connectés ici).
+const HUBSPOT = 'mcp__claude_ai_HubSpot__'
+const KLAVIYO = 'mcp__plugin_marketing_klaviyo__'
+const SHOPIFY = 'mcp__plugin_small-business_shopify__'
+const SLACK_REEL = 'mcp__plugin_small-business_slack__'
+const PUBLIENT_OU_ENVOIENT: [outil: string, accord: 'ok publie' | 'ok envoie', lecture: string][] = [
+  [HUBSPOT + 'manage_blog_post', 'ok publie', HUBSPOT + 'get_content_analytics_report'],
+  [HUBSPOT + 'manage_landing_page', 'ok publie', HUBSPOT + 'get_content_analytics_report'],
+  [HUBSPOT + 'manage_website_page', 'ok publie', HUBSPOT + 'get_content_analytics_report'],
+  [KLAVIYO + 'publish_form', 'ok publie', KLAVIYO + 'get_flow'],
+  [KLAVIYO + 'update_review', 'ok publie', KLAVIYO + 'get_flow'],
+  [SHOPIFY + 'theme_publish', 'ok publie', SHOPIFY + 'get-digital-product'],
+  [SHOPIFY + 'publish-digital-product', 'ok publie', SHOPIFY + 'get-digital-product'],
+  [KLAVIYO + 'update_flow', 'ok envoie', KLAVIYO + 'get_flow'],
+  [SLACK_REEL + 'slack_complete_file_upload', 'ok envoie', SLACK_REEL + 'slack_list_scheduled_messages'],
+]
+for (const [outil, accord, lecture] of PUBLIENT_OU_ENVOIENT) {
+  test(`${outil.slice(5)} : refus sans accord, un seul appel après « ${accord} », lecture libre (CM, hors boîte, employé appelé)`, async ($, on) => {
+    const m = await demarrerR($, on, 'priorite')
+    const [refusCm, refus, autre] = accord === 'ok envoie' ? [REFUS_ENVOI, E, 'ok publie'] : [REFUS_PUBLICATION, P, 'ok envoie']
+    for (const [cle, attendu] of [['cm', refusCm], ['builder', refus]] as const) {
+      await dire($, `@${cle} go`)
+      const v = [await verdict($, m, lecture), await verdict($, m, outil)]
+      for (const message of [autre, accord]) {
+        await dire($, message)
+        v.push(await verdict($, m, outil))
+      }
+      v.push(await verdict($, m, outil), await verdict($, m, lecture))
+      expect(v).toEqual(['libre', attendu, attendu, 'libre', attendu, 'libre'])
+    }
+    const appele: string[] = []
+    m.surSpawn = async (id: string) => {
+      for (const o of [outil, outil, lecture]) appele.push(await verdict($, m, o, { agentId: id }))
+      return 'rendu'
+    }
+    await demanderA($, { employe: 'marketeur', demande: 'mets en ligne' })
+    await dire($, accord)
+    await demanderA($, { employe: 'marketeur', demande: 'mets en ligne' })
+    expect(appele).toEqual([refus, refus, 'libre', 'libre', refus, 'libre'])
+  })
+}
+
 test('EQUIPE_FILTRAGE=1 force le mode strict (le « oui » des bancs) malgré le store à non, sans l écrire', async ($, on) => {
   const m = brancher(on)
   m.store.set('filtrage', 'non')

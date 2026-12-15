@@ -414,6 +414,8 @@ test('élargissement voulu : la lecture seule accepte les lectures TikTok (`_get
 test('envoi programmé : un outil qui programme un envoi est un envoi (« ok envoie »), pas sa lecture', () => {
   expect(estEnvoi('mcp__plugin_small-business_slack__slack_schedule_message')).toBe(true)
   expect(estEnvoi('mcp__plugin_small-business_slack__slack_list_scheduled_messages')).toBe(false)
+  // Cinq plugins déclarent Slack : la règle tient au nom de l'outil, pas au serveur.
+  expect(estEnvoi('mcp__plugin_marketing_slack__slack_complete_file_upload')).toBe(true)
   // Le CM (demande-d-abord) attend donc aussi « ok envoie » pour programmer un message.
   expect(decider({ ...cm, outil: 'mcp__plugin_small-business_slack__slack_schedule_message', autorisationPublication: false }).refuser).toContain('« ok envoie »')
 })

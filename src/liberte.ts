@@ -12,7 +12,22 @@ export const REFUS_PUBLICATION = 'Publication à valider : clique « Autoriser u
 export const REFUS_PUBLICATION_SOUS_AGENT = 'Publication à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
 export const REFUS_DEPENSE_SOUS_AGENT = 'Dépense de crédits à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
 
-const PUBLICATION = ['mcp__buffer__create_post', 'mcp__buffer__edit_post', 'mcp__claude_ai_HubSpot__manage_social_posts', 'mcp__claude_ai_Arcads__arcads_prepare_tiktok_post']
+const PUBLICATION = [
+  'mcp__buffer__create_post',
+  'mcp__buffer__edit_post',
+  'mcp__claude_ai_HubSpot__manage_social_posts',
+  'mcp__claude_ai_Arcads__arcads_prepare_tiktok_post',
+  // Un même outil HubSpot lit, rédige et publie ; la doc publique ne nomme pas l'argument qui les sépare : accord à chaque appel, brouillon compris.
+  'mcp__claude_ai_HubSpot__manage_blog_post',
+  'mcp__claude_ai_HubSpot__manage_landing_page',
+  'mcp__claude_ai_HubSpot__manage_website_page',
+  // Klaviyo : formulaire mis en ligne, avis client passé à « published ».
+  'mcp__plugin_marketing_klaviyo__publish_form',
+  'mcp__plugin_marketing_klaviyo__update_review',
+  // Shopify : le thème devient celui de la boutique, le brouillon passe en vente.
+  'mcp__plugin_small-business_shopify__theme_publish',
+  'mcp__plugin_small-business_shopify__publish-digital-product',
+]
 const PUBLICATION_PREFIXES = ['mcp__plugin_small-business_tiktok__', 'mcp__claude_ai_Arcads__arcads_publish_']
 
 // Lecture seule : liste blanche (tout ce qui n'y est pas est refusé).
@@ -82,12 +97,19 @@ export const estDepense = (outil: string): boolean => {
 export const REFUS_ENVOI = 'Envoi à valider : clique « Autoriser un envoi » dans /equipe ou réponds en commençant par « ok envoie »'
 export const REFUS_ENVOI_SOUS_AGENT = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
 
-// Envoi : mail (le brouillon `create_draft` reste permis), e-mailing HubSpot, puis tout outil MCP qui envoie ou programme un envoi (send, survey, reply, respond, schedule : Slack slack_schedule_message, schedule_campaign ; hors lecture) : `manage_campaign_objects` reste une écriture de CRM, pas un envoi.
-const ENVOI = ['mcp__claude_ai_Gmail__send_message', 'mcp__claude_ai_Gmail__reply', 'mcp__claude_ai_Gmail__forward', 'mcp__claude_ai_HubSpot__manage_marketing_email']
+// Envoi : mail (le brouillon `create_draft` reste permis), e-mailing HubSpot, puis tout outil MCP qui envoie ou programme un envoi (send, survey, reply, respond, schedule : Slack slack_schedule_message, schedule_campaign ; complete_file_upload : Slack peut poster le fichier déposé dans un canal ; hors lecture) : `manage_campaign_objects` reste une écriture de CRM, pas un envoi.
+const ENVOI = [
+  'mcp__claude_ai_Gmail__send_message',
+  'mcp__claude_ai_Gmail__reply',
+  'mcp__claude_ai_Gmail__forward',
+  'mcp__claude_ai_HubSpot__manage_marketing_email',
+  // Klaviyo : un flow passé à « live » envoie ses messages tout seul.
+  'mcp__plugin_marketing_klaviyo__update_flow',
+]
 export const estEnvoi = (outil: string): boolean => {
   if (ENVOI.some((x) => x.toLowerCase() === outil.toLowerCase())) return true
   const nom = (outil.split('__').pop() ?? '').toLowerCase()
-  return outil.startsWith('mcp__') && /send|survey|reply|respond|schedule/.test(nom) && !/(^|[_-])(get|list|read|view)[_-]|search/.test(nom)
+  return outil.startsWith('mcp__') && /send|survey|reply|respond|schedule|complete_file_upload/.test(nom) && !/(^|[_-])(get|list|read|view)[_-]|search/.test(nom)
 }
 
 export const REFUS_AGENT_SOUS_AGENT = 'Un seul niveau : un employé appelé ne lance pas de sous-agent (outil Agent refusé).'
