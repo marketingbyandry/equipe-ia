@@ -1,6 +1,6 @@
 {
   "name": "equipe-ia",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Équipe IA : employés IA spécialisés, réveil par clic ou @nom, journal dans Obsidian",
   "types": "./types/index.d.ts",
   "userConfig": {
