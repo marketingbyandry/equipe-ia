@@ -28,6 +28,8 @@ declare module 'claude-code' {
       composee: string | null
       // Filtrage de la session principale : socle ∪ boîte du titulaire, figée jusqu'à la compaction (null : pas de filtre).
       filtre: Shaped<Boite | null>
+      // Mode strict : tool.offer et agent.offer cachent ce qui est hors liste (en priorité, seules les listes de skills et d'instructions MCP suivent la liste).
+      filtreStrict: boolean
       panneauOuvert: boolean
       // Onglet du panneau : 'employes' ou 'combinaisons'.
       onglet: string

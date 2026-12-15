@@ -11,7 +11,7 @@ Puis un juge `quality-reviewer` neuf par tâche, avec la grille : demande accomp
 
 ## Isolation
 - Copie du mod chargée par `--plugin-dir`, version installée désactivée par `--settings`.
-- `EQUIPE_FILTRAGE=0|1` et `EQUIPE_AUTO=0` forcent le réglage pour ce processus, sans toucher au store.
+- `EQUIPE_FILTRAGE` et `EQUIPE_AUTO=0` forcent le réglage pour ce processus, sans toucher au store. Valeurs de `EQUIPE_FILTRAGE` : `1` = mode strict (le « filtrage oui » mesuré ici), `0` = non, ou un nom de mode (`priorite`, `strict`, `non`). Le défaut du mod est désormais `priorite`, qui n'a pas été mesuré par ce banc.
 - `EQUIPE_VAULT` : un vault jetable par essai, donc aucune ligne parasite dans les journaux réels et des essais indépendants.
 - Dossier de travail sous `/tmp`, jamais sous `~/.claude`, que Claude Code traite comme sensible.
 - Outils sûrs pré-autorisés, puisqu'aucune approbation n'est possible en `-p`. Envoi, publication, déploiement et `git push` sont interdits.

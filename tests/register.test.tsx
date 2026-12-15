@@ -125,10 +125,14 @@ test('Community manager : publication refusée, « ok publie » ouvre un seul ap
   expect((await post()).deny).toContain('Publication à valider')
 })
 
-test('sans titulaire, la publication n est pas filtrée par le mod', async ($, on) => {
+test('sans titulaire, la boîte du Chef sert de référence : publication hors boîte refusée, « ok publie » ouvre un appel', async ($, on) => {
   brancher(on)
   await demarrer($)
-  expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })).deny).toBeUndefined()
+  const post = () => $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x' })
+  expect((await post()).deny).toContain('Publication à valider')
+  await dire($, 'ok publie')
+  expect((await post()).deny).toBeUndefined()
+  expect((await post()).deny).toContain('Publication à valider')
 })
 
 test('lecture seule (posée dans la note) : git push et envoi de mail refusés', async ($, on) => {

@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { plusStricte, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estEnvoi, estPublication } from '../src/liberte'
+import { plusStricte, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estDepense, estEnvoi, estPublication, REFUS_ACTION_SOUS_AGENT, REFUS_DEPENSE_SOUS_AGENT, REFUS_ENVOI_SOUS_AGENT, REFUS_PUBLICATION_SOUS_AGENT } from '../src/liberte'
 
 const REFUS_CM = 'Publication à valider : clique « Autoriser une publication » dans /equipe ou réponds en commençant par « ok publie »'
 const cm = { liberte: 'demande-d-abord', cle: 'cm' } as const
@@ -131,19 +131,19 @@ const mots = (s: string) => s.trim().split(/\s+/)
 const VRAIS_NOMS = [
   {
     serveurs: ['mcp__artlist__', 'mcp__claude_ai_artlist__'],
-    libre: mots(`get_balance get_generation_cost get_generation_status get_model_config get_recent_uploads get_style_kit get_track list_generations list_models
+    libre: mots(`authenticate complete_authentication get_balance get_generation_cost get_generation_status get_model_config get_recent_uploads get_style_kit get_track list_generations list_models
       list_references list_style_kits list_voices search_music search_sfx`),
-    depense: mots(`add_style_kit_item authenticate clone_voice complete_authentication confirm_upload create_style_kit delete_style_kit_item download_generation download_track
+    depense: mots(`add_style_kit_item clone_voice confirm_upload create_style_kit delete_style_kit_item download_generation download_track
       generate_3d_model generate_batch generate_image generate_music generate_video generate_voiceover render_draft update_style_kit_item upload_audio upload_image upload_video upload_widget`),
     envoi: [],
   },
   {
     serveurs: ['mcp__raylight__', 'mcp__claude_ai_Raylight__'],
-    libre: mots(`check_sync explain_pose get_api_monitoring get_brand get_data_sharing get_design_guide get_editor_capabilities get_editor_status get_export get_import_report
+    libre: mots(`authenticate check_sync complete_authentication explain_pose get_api_monitoring get_brand get_data_sharing get_design_guide get_editor_capabilities get_editor_status get_export get_import_report
       get_import_status get_motion_reference get_op_reference get_production get_project_overview get_remake get_screen get_shot_details get_workspace_billing list_comments
       list_productions list_projects list_recipes list_remakes list_takes list_templates list_videos list_webhook_deliveries list_webhooks list_workspace_members measure_screen
       read_docs read_screen_nodes render_filmstrip render_stills render_waveform search_docs search_motion_references`),
-    depense: mots(`add_comment apply_edits authenticate cancel_production cancel_remake code_to_layers comment_on_production complete_authentication create_production create_recipe
+    depense: mots(`add_comment apply_edits cancel_production cancel_remake code_to_layers comment_on_production create_production create_recipe
       create_webhook critique_film decline_production delete_webhook discard_import_session discard_takes export_video extract_brand file_shared_project greenlight_production import_aep
       invite_workspace_members keep_take plan_film publish_template redeliver_webhook remove_workspace_member request_workspace_credits resolve_comment revoke_workspace_invite
       roll_webhook_secret run_recipe run_script save_as_video score_import_fidelity set_editor_mode set_editor_view set_workspace set_workspace_credit_policy set_workspace_member_role
@@ -165,7 +165,7 @@ const VRAIS_NOMS = [
   },
 ]
 
-test('vrais noms des serveurs payants : dans un appelé, la lecture est libre, le reste attend l’accord ; hors appelé, rien n’est contrôlé', () => {
+test('vrais noms des serveurs payants : dans un appelé, la lecture et la connexion sont libres, le reste attend l’accord ; hors appelé, rien n’est contrôlé', () => {
   const base = { liberte: 'autonome', cle: 'createur', autorisationPublication: false } as const
   const attendu: Record<string, unknown> = {}
   const obtenu: Record<string, unknown> = {}
@@ -282,4 +282,156 @@ test('accord nié : « ok publie pas » et « ok envoie pas » ne valent pas acc
   for (const m of ['ok envoie pas', 'ok envoie jamais']) expect(estAccordEnvoi(m)).toBe(false)
   expect(estAccordPublication('ok publie le post')).toBe(true)
   expect(estAccordEnvoi('ok envoie la réponse')).toBe(true)
+})
+
+// Liste blanche hors boîte (relecture du 13/12), avec de vrais noms d'outils.
+test('hors boîte : publier, envoyer (même programmé), dépenser, acheter, déployer, partager ou exec attend l accord, un seul appel', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  const accord: [outil: string, refus: string, args?: Record<string, unknown>][] = [
+    ['mcp__buffer__create_post', REFUS_PUBLICATION_SOUS_AGENT],
+    // `publish` dans le nom publie : thème et produit Shopify (boîte du Builder), artefact déjà partagé (dans aucune boîte).
+    ['mcp__plugin_small-business_shopify__theme_publish', REFUS_PUBLICATION_SOUS_AGENT],
+    ['mcp__plugin_small-business_shopify__publish-digital-product', REFUS_PUBLICATION_SOUS_AGENT],
+    ['mcp__claude-artifacts__publish_version', REFUS_PUBLICATION_SOUS_AGENT, { shared_live: 'org' }],
+    ['mcp__claude_ai_Gmail__send_message', REFUS_ENVOI_SOUS_AGENT],
+    ['mcp__plugin_small-business_slack__slack_schedule_message', REFUS_ENVOI_SOUS_AGENT],
+    // Envoi et dépense : seul « ok envoie » l'ouvre (majAccords trie par estEnvoi), le refus le dit.
+    ['mcp__claude_ai_Raylight__send_feedback', REFUS_ENVOI_SOUS_AGENT],
+    ['mcp__claude_ai_ElevenLabs__creative_generate_image', REFUS_DEPENSE_SOUS_AGENT],
+    ['mcp__plugin_vercel_vercel__buy_domain', REFUS_ACTION_SOUS_AGENT],
+    ['mcp__plugin_vercel_vercel__deploy_to_vercel', REFUS_ACTION_SOUS_AGENT],
+    ['mcp__plugin_vercel_vercel__request_promote', REFUS_ACTION_SOUS_AGENT],
+    // Faire pointer un domaine vers un déploiement, comme request_promote.
+    ['mcp__plugin_vercel_vercel__assign_alias', REFUS_ACTION_SOUS_AGENT],
+    ['mcp__claude_ai_Google_Drive__share_file', REFUS_ACTION_SOUS_AGENT],
+    // Commande fourre-tout de PostHog (décision d'Antoine) : elle peut envoyer, publier ou dépenser.
+    ['mcp__claude_ai_Posthog__exec', REFUS_ACTION_SOUS_AGENT],
+  ]
+  for (const [outil, refus, args] of accord) {
+    expect(decider({ ...builder, outil, args })).toEqual({ refuser: refus })
+    // Avec l'accord, l'appel passe sans avertissement de plus.
+    expect(decider({ ...builder, outil, args, autorisationPublication: true })).toEqual({})
+  }
+  expect(REFUS_ACTION_SOUS_AGENT).toContain('« ok publie »')
+})
+
+test('hors boîte : tout ce qui n est ni lecture ni connexion avertit, sans bloquer ; une destruction le dit', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  for (const outil of ['mcp__buffer__delete_post', 'mcp__claude_ai_Gmail__trash_message']) expect(decider({ ...builder, outil }).avertir).toContain('Destruction')
+  // Hors des anciens motifs (ni publication, ni envoi, ni écriture) : l'ancienne liste noire les laissait passer sans rien.
+  for (const outil of ['mcp__buffer__upload_asset', 'mcp__computer-use__left_click', 'mcp__claude_ai_HubSpot__manage_crm_objects', 'mcp__notion__notion-update-page']) {
+    const d = decider({ ...builder, outil })
+    expect(d.refuser).toBeUndefined()
+    expect(d.avertir).toContain(`l'outil d'un autre employé (${outil})`)
+  }
+})
+
+test('hors boîte : lire ou se connecter est libre, testé avant tout le reste (lectures TikTok Ads, Raylight measure_screen)', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  const libres = [
+    'mcp__plugin_vercel_vercel__get_project',
+    'mcp__plugin_vercel_vercel__list_deployments',
+    'mcp__claude_ai_Google_Drive__search_files',
+    'mcp__claude_ai_Google_Drive__read_file_content',
+    'mcp__claude_ai_Google_Drive__list_shared_drives',
+    'mcp__claude_ai_HubSpot__search_crm_objects',
+    'mcp__buffer__list_posts',
+    'mcp__plugin_vercel_vercel__authenticate',
+    'mcp__plugin_small-business_tiktok__authenticate',
+    'mcp__plugin_small-business_tiktok__complete_authentication',
+    // Noms réels du connecteur TikTok for Business : la lecture finit par `_get`.
+    'mcp__plugin_small-business_tiktok__advertiser_info_get',
+    'mcp__plugin_small-business_tiktok__report_integrated_get',
+    'mcp__plugin_small-business_tiktok__pixel_list_get',
+    'mcp__plugin_small-business_tiktok__file_image_ad_search',
+    'mcp__claude_ai_Raylight__measure_screen',
+    'mcp__claude_ai_Raylight__get_screen',
+  ]
+  for (const outil of libres) expect(decider({ ...builder, outil })).toEqual({})
+  // Une écriture TikTok reste une publication.
+  expect(decider({ ...builder, outil: 'mcp__plugin_small-business_tiktok__smart_plus_ad_create' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
+})
+
+// 2e relecture, trou a : `get_` en tête, mais l'outil ouvre un accès (doc Vercel : « Create a temporary shareable link »).
+test('hors boîte : ouvrir un accès protégé (access_to, bypass) est un partage, pas une lecture ; lister les Drive partagés reste libre', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  for (const nom of ['get_access_to_vercel_url', 'get_bypass_ip', 'patch_url_protection_bypass', 'update_project_protection_bypass']) {
+    const outil = `mcp__plugin_vercel_vercel__${nom}`
+    expect(decider({ ...builder, outil })).toEqual({ refuser: REFUS_ACTION_SOUS_AGENT })
+    expect(decider({ ...veilleur, outil, autorisationPublication: false }).refuser).toContain('Lecture seule')
+  }
+  // La lecture se teste avant l'accord, sinon `share` attraperait cette liste.
+  expect(decider({ ...builder, outil: 'mcp__claude_ai_Google_Drive__list_shared_drives' })).toEqual({})
+})
+
+// 2e relecture, trou b : ces outils peuvent tout écrire, ou mettent en production sans que leur nom le dise.
+test('hors boîte : une commande fourre-tout ou une mise en production attend l accord ; leurs lectures restent libres', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  const accord = [
+    'mcp__plugin_small-business_shopify__graphql_mutation',
+    'mcp__plugin_small-business_stripe__stripe_api_write',
+    'mcp__buffer__execute_mutation',
+    // Doc Vercel : « Promote a staging version to production » (redirections), puis la même promotion pour les règles de routage.
+    'mcp__plugin_vercel_vercel__update_bulk_redirect_version',
+    'mcp__plugin_vercel_vercel__update_route_versions',
+    // Faire pointer un domaine vers la production, comme assign_alias.
+    'mcp__plugin_vercel_vercel__add_project_domain',
+    'mcp__plugin_vercel_vercel__verify_project_domain',
+  ]
+  for (const outil of accord) expect(decider({ ...builder, outil })).toEqual({ refuser: REFUS_ACTION_SOUS_AGENT })
+  for (const nom of ['list_bulk_redirect_versions', 'list_project_route_versions', 'get_project_domain']) expect(decider({ ...builder, outil: `mcp__plugin_vercel_vercel__${nom}` })).toEqual({})
+  // Préparer des règles sans les promouvoir, ou restaurer une page Notion : l'avertissement suffit.
+  for (const outil of ['mcp__plugin_vercel_vercel__stage_routes', 'mcp__notion__notion-restore-version']) expect(decider({ ...builder, outil }).avertir).toContain(outil)
+})
+
+// 2e relecture, trou c : réglé par la règle de la 0.6.3, qui connaît aussi les serveurs locaux.
+test('hors boîte : dépenser par le serveur Raylight local attend l accord, comme par le connecteur claude.ai', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  for (const outil of ['mcp__raylight__export_video', 'mcp__claude_ai_Raylight__export_video']) expect(decider({ ...builder, outil })).toEqual({ refuser: REFUS_DEPENSE_SOUS_AGENT })
+})
+
+test('hors boîte : une consultation facturée (Arcads arcads_search_creators) attend l accord malgré son nom de lecture ; une consultation gratuite reste libre', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  for (const nom of ['arcads_search_creators', 'arcads_search_social_posts', 'arcads_get_creator_stats', 'arcads_get_social_post_comments']) expect(decider({ ...builder, outil: `mcp__claude_ai_Arcads__${nom}` })).toEqual({ refuser: REFUS_DEPENSE_SOUS_AGENT })
+  expect(decider({ ...builder, outil: 'mcp__claude_ai_Raylight__get_export' })).toEqual({})
+})
+
+test('aucune garde plus lâche qu en 0.6.4, connexion mise à part : l appelé et le CM gardent leurs refus sur les lectures TikTok libérées hors boîte ; la lecture seule refuse toujours les écritures', () => {
+  const createur = { liberte: 'autonome', cle: 'createur', autorisationPublication: false, enSousAgent: true } as const
+  // Contrôle gratuit : libre dans l'appelé depuis la 0.6.3 (PR #22), pas du fait de cette PR.
+  expect(decider({ ...createur, outil: 'mcp__claude_ai_Raylight__measure_screen' })).toEqual({})
+  expect(decider({ ...createur, outil: 'mcp__plugin_small-business_tiktok__advertiser_info_get' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
+  expect(decider({ ...cm, outil: 'mcp__plugin_small-business_tiktok__advertiser_info_get', autorisationPublication: false })).toEqual({ refuser: REFUS_CM })
+  for (const outil of ['mcp__plugin_small-business_tiktok__smart_plus_ad_create', 'mcp__x__set_budget', 'mcp__x__update_get']) expect(decider({ ...veilleur, outil, autorisationPublication: false }).refuser).toContain('Lecture seule')
+})
+
+// Conséquence voulue des points 1 et 5 de la relecture (une seule règle de lecture MCP) : refusées en lecture seule jusqu'en 0.6.4, ces lectures passent.
+// L'appelé reste plus strict pour TikTok (test précédent) : c'est une publication.
+test('élargissement voulu : la lecture seule accepte les lectures TikTok (`_get` en fin de nom) et Raylight measure_screen', () => {
+  for (const outil of ['mcp__plugin_small-business_tiktok__report_integrated_get', 'mcp__plugin_small-business_tiktok__advertiser_info_get', 'mcp__claude_ai_Raylight__measure_screen']) expect(decider({ ...veilleur, outil, autorisationPublication: false })).toEqual({})
+})
+
+test('envoi programmé : un outil qui programme un envoi est un envoi (« ok envoie »), pas sa lecture', () => {
+  expect(estEnvoi('mcp__plugin_small-business_slack__slack_schedule_message')).toBe(true)
+  expect(estEnvoi('mcp__plugin_small-business_slack__slack_list_scheduled_messages')).toBe(false)
+  // Cinq plugins déclarent Slack : la règle tient au nom de l'outil, pas au serveur.
+  expect(estEnvoi('mcp__plugin_marketing_slack__slack_complete_file_upload')).toBe(true)
+  // Le CM (demande-d-abord) attend donc aussi « ok envoie » pour programmer un message.
+  expect(decider({ ...cm, outil: 'mcp__plugin_small-business_slack__slack_schedule_message', autorisationPublication: false }).refuser).toContain('« ok envoie »')
+})
+
+test('hors boîte : dans la boîte, rien ; le CM garde son propre refus', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  // Dans la boîte : rien de tout cela.
+  expect(decider({ ...builder, outil: 'mcp__buffer__create_post', horsBoite: false })).toEqual({})
+  expect(decider({ ...builder, outil: 'mcp__buffer__delete_post', horsBoite: false })).toEqual({})
+  // Le CM (demande-d-abord) garde son refus et son bouton, dans sa boîte ou non.
+  expect(decider({ ...cm, outil: 'mcp__buffer__create_post', autorisationPublication: false, horsBoite: true })).toEqual({ refuser: REFUS_CM })
+})
+
+test('authentification d un serveur : ni publication ni dépense (TikTok, Arcads)', () => {
+  for (const o of ['mcp__plugin_small-business_tiktok__authenticate', 'mcp__plugin_small-business_tiktok__complete_authentication']) expect(estPublication(o)).toBe(false)
+  expect(estPublication('mcp__plugin_small-business_tiktok__publish_video')).toBe(true)
+  for (const o of ['mcp__claude_ai_Arcads__authenticate', 'mcp__claude_ai_Arcads__complete_authentication']) expect(estDepense(o)).toBe(false)
+  expect(estDepense('mcp__claude_ai_Arcads__arcads_generate_video_kling_30')).toBe(true)
 })

@@ -232,8 +232,8 @@ test('sous-agent : outils de génération payants et publication demandent l’a
   await demanderA($, { employe: 'createur', demande: 'visuel' })
   expect(verdicts[0]).toContain('Dépense de crédits')
   expect(verdicts[1]).toContain('« ok publie »')
-  // Hors sous-agent, le mod ne filtre pas ces outils.
-  expect((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).deny).toBeUndefined()
+  // Hors sous-agent aussi, dépenser avec l'outil d'un autre employé (hors de la boîte du Builder) attend l'accord.
+  expect((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).deny).toContain('Dépense de crédits')
   // Avec l'accord (« ok publie »), un seul appel passe dans un sous-agent.
   await dire($, 'ok publie')
   const ok: any[] = []
@@ -471,6 +471,8 @@ for (const outil of GENERATIONS)
 
 test('Créateur titulaire, hors appel : Artlist et Raylight passent sans accord, comme en 0.6.2', async ($, on) => {
   const m = brancher(on)
+  // Les deux serveurs dans sa boîte : hors d'elle, la garde « outil d'un autre employé » (PR #20) demanderait l'accord.
+  m.disque[note('Créateur')] = m.disque[note('Créateur')]!.replace('outils: [outil-createur]', 'outils: ["mcp__artlist__*", "mcp__raylight__*"]')
   await demarrer($)
   await dire($, '@createur fais la vidéo')
   for (const tool of GENERATIONS) {
@@ -695,27 +697,37 @@ test('un appelé dont la description a été réécrite (spawnedBy equipe-ia, no
   expect((await $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId: 'ag-reecrit' })).deny).toContain('non identifié')
 })
 
-test('sans titulaire, rien n’est contrôlé pour l’Explore : il publie pendant l’appel comme hors appel ; l’appelé attend l’accord', async ($, on) => {
+// Sans titulaire, la garde « outil d'un autre employé » prend la boîte du Chef (PR #20) : Buffer en est hors, l'Explore attend donc l'accord, hors appel comme pendant l'appel.
+test('sans titulaire, l’Explore suit la garde hors boîte (boîte du Chef) : publier attend « ok publie », pendant l’appel comme hors appel ; l’appelé attend aussi l’accord', async ($, on) => {
   const m = brancher(on)
   m.agents.push(explore())
   m.surSpawn = () => new Promise<string>(() => undefined)
   await demarrer($)
   await dire($, 'go')
-  expect((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny).toBeUndefined()
+  const publier = async (agentId: string) => (await $.tool.call({ ...POST, agentId })).deny
+  expect(await publier('ag-explore')).toContain('Publication à valider')
+  await dire($, 'ok publie')
+  expect(await publier('ag-explore')).toBeUndefined()
   const appel = demanderA($, { employe: 'cm', demande: 'post' })
   await m.horloge.advance(5001)
   await appel
-  expect((await $.tool.call({ ...POST, agentId: 'ag-explore' })).deny).toBeUndefined()
-  expect((await $.tool.call({ ...POST, agentId: 'ag1' })).deny).toContain('Publication')
+  expect(await publier('ag-explore')).toContain('Publication à valider')
+  await dire($, 'ok publie')
+  expect(await publier('ag-explore')).toBeUndefined()
+  expect(await publier('ag-explore')).toContain('Publication à valider')
+  // L'accord de l'Explore (boîte du Chef) n'ouvre rien pour le CM appelé.
+  expect(await publier('ag1')).toContain('Publication')
 })
 
-// Publier, envoyer, dépenser : l'Explore suit le titulaire, pendant l'appel comme hors appel ; l'appelé attend toujours l'accord.
-for (const { qui, message, explorateur } of [
-  { qui: 'sans titulaire', message: 'go', explorateur: ['libre', 'libre', 'libre'] },
-  { qui: 'titulaire autonome (builder)', message: '@builder travaille', explorateur: ['libre', 'libre', 'libre'] },
-  { qui: 'titulaire en demande-d-abord (cm)', message: '@cm travaille', explorateur: ['Publication à valider', 'Envoi à valider', 'libre'] },
+// Publier, envoyer, dépenser avec des outils hors de la boîte du titulaire (ou du Chef sans titulaire) : depuis la garde hors boîte (PR #20), l'Explore attend l'accord dans les trois cas,
+// pendant l'appel comme hors appel ; la #19 seule ne contrôlait que publier et envoyer, avec le CM. L'appelé attend aussi l'accord, par ses propres gardes.
+const TROIS_ACCORDS = ['Publication à valider', 'Envoi à valider', 'Dépense de crédits à valider']
+for (const { qui, message } of [
+  { qui: 'sans titulaire', message: 'go' },
+  { qui: 'titulaire autonome (builder)', message: '@builder travaille' },
+  { qui: 'titulaire en demande-d-abord (cm)', message: '@cm travaille' },
 ])
-  test(`publier, envoyer, dépenser pendant un appel, ${qui} : l’Explore comme hors appel, l’appelé attend l’accord`, async ($, on) => {
+  test(`publier, envoyer, dépenser pendant un appel, ${qui} : l’Explore attend l’accord comme hors appel, l’appelé aussi`, async ($, on) => {
     const m = brancher(on)
     m.agents.push(explore())
     m.surSpawn = () => new Promise<string>(() => undefined)
@@ -729,12 +741,12 @@ for (const { qui, message, explorateur } of [
       ]
       return refus.map((r) => r?.split(' :')[0] ?? 'libre')
     }
-    expect(await verdicts('ag-explore')).toEqual(explorateur)
+    expect(await verdicts('ag-explore')).toEqual(TROIS_ACCORDS)
     const appel = demanderA($, { employe: 'createur', demande: 'vidéo' })
     await m.horloge.advance(5001)
     await appel
-    expect(await verdicts('ag-explore')).toEqual(explorateur)
-    expect(await verdicts('ag1')).toEqual(['Publication à valider', 'Envoi à valider', 'Dépense de crédits à valider'])
+    expect(await verdicts('ag-explore')).toEqual(TROIS_ACCORDS)
+    expect(await verdicts('ag1')).toEqual(TROIS_ACCORDS)
   })
 
 // Sondes P1, P2, P4 et P6 de la relecture du 12/12 : la garde dans les trois états de l'appel (en cours, fini, expiré).
