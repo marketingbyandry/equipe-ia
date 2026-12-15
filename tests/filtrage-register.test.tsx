@@ -515,6 +515,33 @@ test('artefacts : le reste du serveur garde sa règle (supprimer avertit, répon
   expect(await verdict($, m, ARTEFACT + 'publish_version')).toContain('Lecture seule')
 })
 
+// Réglage du 15/12 : un employé appelé n'achète ni ne met en production sans accord, même autonome et avec un outil de sa boîte. Vrais noms du connecteur Vercel (boîte du Builder).
+test('employé appelé : acheter ou mettre en production attend « ok publie », un seul appel par outil ; ses lectures restent libres, le titulaire aussi dans sa boîte', async ($, on) => {
+  const m = await demarrerR($, on, 'priorite')
+  const actions = ['buy_domain', 'create_or_transfer_domain', 'request_promote', 'request_rollback', 'create_deployment', 'complete_rolling_release', 'assign_alias', 'add_project_domain', 'update_bulk_redirect_version', 'update_route_versions']
+  const lectures = ['list_deployments', 'get_project_domain', 'get_purchase_quote', 'list_project_route_versions']
+  const jouer = async (agentId?: string) => {
+    const v: string[] = []
+    for (const n of [...actions, ...lectures]) v.push(await verdict($, m, VERCEL + n, agentId ? { agentId } : {}))
+    return v
+  }
+  const rendu = (verdictAction: string) => [...actions.map(() => verdictAction), ...lectures.map(() => 'libre')]
+  await dire($, '@builder go')
+  expect(await jouer()).toEqual(rendu('libre'))
+  await dire($, '@createur go')
+  const appele: string[][] = []
+  m.surSpawn = async (id: string) => {
+    appele.push(await jouer(id))
+    return 'rendu'
+  }
+  for (const message of ['go', 'ok envoie', 'ok publie']) {
+    await dire($, message)
+    await demanderA($, { employe: 'builder', demande: 'mets en ligne' })
+  }
+  await demanderA($, { employe: 'builder', demande: 'mets en ligne' })
+  expect(appele).toEqual([rendu(A), rendu(A), rendu('libre'), rendu(A)])
+})
+
 test('EQUIPE_FILTRAGE=1 force le mode strict (le « oui » des bancs) malgré le store à non, sans l écrire', async ($, on) => {
   const m = brancher(on)
   m.store.set('filtrage', 'non')

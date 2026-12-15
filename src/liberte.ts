@@ -127,8 +127,9 @@ export const REFUS_ACTION_SOUS_AGENT = 'Achat, déploiement, partage ou commande
 const nomMcp = (outil: string): string => outil.split('__').slice(2).join('__').toLowerCase()
 const DESTRUCTION_MCP = /delete|remove|trash|destroy|purge/
 // Acheter, puis mettre en production : déployer, promouvoir des règles Vercel (update_bulk_redirect_version, update_route_versions), faire pointer un domaine (assign_alias, add_project_domain).
+const ACHAT_PRODUCTION = /buy|purchase|checkout|transfer|deploy|promote|rollback|rolling_release|redirect_version|route_versions|alias|project_domain/
 // Partager, dont ouvrir un accès protégé (access_to, bypass). Enfin les commandes fourre-tout, qui peuvent tout écrire : PostHog `exec` (décision d'Antoine), Shopify graphql_mutation, Buffer execute_mutation, Stripe stripe_api_write.
-const ACTION_ACCORD = /buy|purchase|checkout|transfer|deploy|promote|rollback|rolling_release|redirect_version|route_versions|alias|project_domain|share|access_to|bypass|mutation|api_write|^exec$/
+const PARTAGE_FOURRE_TOUT = /share|access_to|bypass|mutation|api_write|^exec$/
 
 // Garde hors boîte, liste blanche : lire (même règle que la lecture seule) ou se connecter est libre, testé avant tout le reste ; tout autre outil MCP agit.
 // Une consultation facturée agit aussi : Arcads arcads_search_creators a un nom de lecture mais coûte des crédits.
@@ -142,7 +143,16 @@ export function refusHorsBoite(outil: string, args?: Args): string | null {
   // Hors boîte, tout nom qui contient `publish` publie.
   if (estPublication(outil, args) || nomMcp(outil).includes('publish')) return REFUS_PUBLICATION_SOUS_AGENT
   if (estDepense(outil)) return REFUS_DEPENSE_SOUS_AGENT
-  return ACTION_ACCORD.test(nomMcp(outil)) ? REFUS_ACTION_SOUS_AGENT : null
+  return ACHAT_PRODUCTION.test(nomMcp(outil)) || PARTAGE_FOURRE_TOUT.test(nomMcp(outil)) ? REFUS_ACTION_SOUS_AGENT : null
+}
+
+// Employé appelé par demander_a, même autonome et avec un outil de sa boîte : le refus à montrer, ou null. Partager ou lancer une commande fourre-tout de sa boîte n'y est pas.
+export function refusAppele(outil: string, args?: Args): string | null {
+  if (estPublication(outil, args)) return REFUS_PUBLICATION_SOUS_AGENT
+  // Avant la dépense : un outil qui envoie et dépense (Raylight send_feedback) ne s'ouvre que par « ok envoie » (majAccords trie par estEnvoi).
+  if (estEnvoi(outil)) return REFUS_ENVOI_SOUS_AGENT
+  if (estDepense(outil)) return REFUS_DEPENSE_SOUS_AGENT
+  return agitMcp(outil) && ACHAT_PRODUCTION.test(nomMcp(outil)) ? REFUS_ACTION_SOUS_AGENT : null
 }
 
 // `horsBoite` : l'outil n'est pas dans la boîte de référence (titulaire, ou Chef sans titulaire : socle, fiche, emprunts) ; calculé sans le mode de filtrage.
@@ -151,10 +161,8 @@ export function decider(o: { liberte: Liberte | null; cle: string | null; outil:
   if (o.liberte === 'lecture-seule' && !lectureAutorisee(o))
     return { refuser: o.outil === 'Bash' ? "Lecture seule : cette commande Bash n'est pas une lecture évidente (ls, cat, grep, git log/status/diff…), elle est refusée." : `Lecture seule : ${o.outil} est refusé (seuls les outils de lecture sont permis).` }
   if (o.enSousAgent && !o.autorisationPublication) {
-    if (estPublication(o.outil, o.args)) return { refuser: REFUS_PUBLICATION_SOUS_AGENT }
-    // Avant la dépense : un outil qui envoie et dépense (Raylight send_feedback) ne s'ouvre que par « ok envoie » (majAccords trie par estEnvoi).
-    if (estEnvoi(o.outil)) return { refuser: REFUS_ENVOI_SOUS_AGENT }
-    if (estDepense(o.outil)) return { refuser: REFUS_DEPENSE_SOUS_AGENT }
+    const refus = refusAppele(o.outil, o.args)
+    if (refus !== null) return { refuser: refus }
   }
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil, o.args) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'demande-d-abord' && estEnvoi(o.outil) && !o.autorisationPublication) return { refuser: o.enSousAgent ? REFUS_ENVOI_SOUS_AGENT : REFUS_ENVOI }
