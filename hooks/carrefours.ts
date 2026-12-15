@@ -180,6 +180,8 @@ export async function carrefourMessage($: Dollar, texte: string, titulaire: stri
     // Les lignes ne comptent comme vues que si le bloc part vraiment.
     const ecriture = modifierMien($, sid, (f) => (bloc === null ? presence(f) : marquerVus(presence(f), bloc.cles)))
     await borner($, BUDGET_MS - ((await $.clock.now()) - debut), ecriture).catch((err) => noter($, 'présence', err))
+    // Mesures du banc : attente ajoutée et taille du bloc.
+    noter($, 'mesure', `attente=${(await $.clock.now()) - debut}ms bloc=${bloc?.texte.length ?? 0}c lignes=${bloc?.cles.length ?? 0}`)
     return bloc?.texte ?? null
   } catch (err) {
     noter($, 'message', err)
