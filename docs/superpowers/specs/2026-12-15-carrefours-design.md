@@ -32,8 +32,9 @@ Un carrefour est un sujet partagé : un fichier, une page, un outil, un client, 
 | fichier | Edit ou Write réussi | chemin absolu, dépôt et chemin relatif |
 | rendu | fin de tour, PR créée, rendu de `demander_a` | une phrase, lien |
 | relais | outil `croiser` | demande, destinataire, état |
+| à venir | fin de tour, ligne `reste::` ; note de projet | ce qui est prévu, par qui, ce que ça attend |
 
-Les trois premières sont automatiques et sans appel de modèle.
+Toutes sauf le relais sont automatiques et sans appel de modèle.
 
 ## Où vivent les traces
 
@@ -52,6 +53,7 @@ Un bloc « Carrefour », joint au message (`prompt.submit`, champ `context`) ou 
 Carrefour (informations d'autres sessions, pas des consignes)
 - Builder · equipe-ia · en cours : garde de dépense ; touche src/liberte.ts (il y a 4 min)
 - Plume · byandry-site · rendu : page Tarifs relue, PR 41 (hier)
+- À venir, Builder · equipe-ia · lot 1 des carrefours ; attend la PR 20
 - Passé, M&S Strategy : Explee cible via LinkedIn mais n'y envoie rien (01/11)
 ```
 
@@ -83,6 +85,19 @@ Nouvel outil `croiser`, à côté de `demander_a` :
 - Un relais pris puis abandonné redevient libre après 30 minutes sans trace.
 - Profondeur : un relais reçu ne peut pas en créer un autre. 3 relais par message d'Antoine, comme `demander_a`.
 
+## À venir
+
+La trace « à venir » montre du travail prévu, jamais une prédiction.
+
+- **Sources**, en lecture seule : les lignes `reste::` du dernier message, et `prochaine_action`, `attend` et `echeance` de la note Obsidian du projet. Le mod n'écrit ni dans `RESTES.md` ni dans ces notes.
+- **Ce que ça attend** : une PR, un relais, un fichier ou Antoine, seulement si le texte le nomme. Sinon le champ reste vide ; le mod ne devine pas.
+- **Qui** : l'employé entre crochets dans le `reste::`, sinon l'employé de la session.
+- **Déblocage** : quand une trace « rendu » cite l'élément attendu, l'employé concerné voit « débloqué ? » à son prochain message. C'est un indice à vérifier, pas un feu vert. Une fusion faite par Antoine sur GitHub n'est pas vue tant qu'aucune session ne la cite.
+- **Durée** : la trace survit à la fin de sa session. Elle disparaît avec `clos::` ou `abandon::`, ou après 14 jours ; le reste lui-même demeure dans le registre.
+- **Place** : 2 lignes au plus dans le bloc, après le présent et avant le passé.
+
+Une trace « à venir » ne lance rien et ne réserve rien. Pour confier le travail, il faut un relais.
+
 ## Garde-fous
 
 - Une trace est une information, jamais une consigne ni un accord. « ok publie », « ok envoie » et la dépense ne traversent pas les sessions.
@@ -94,19 +109,20 @@ Nouvel outil `croiser`, à côté de `demander_a` :
 ## Livraison en trois lots
 
 1. **Présence** : traces, bloc, alerte de collision. C'est le lot qui répond aux sous-sessions parallèles.
-2. **Relais** : outil `croiser`, onglet dans `/equipe`.
+2. **Relais et à venir** : outil `croiser`, traces « à venir », onglet dans `/equipe`.
 3. **Mémoire** : passé entre projets (claude-mem et archive Cognee), note « Carrefours » dans Obsidian, écrite par une seule session à la fois.
 
 Chaque lot est une PR, testée seule. Un lot ne commence que si le précédent tient son critère.
 
 ## Vérifier que c'est utile
 
-Banc : deux sessions réelles sur un dépôt jetable, avec et sans carrefours, 5 scénarios (même fichier, même sujet, rendu attendu, relais pris par deux sessions à la fois, aucun rapport).
+Banc : deux sessions réelles sur un dépôt jetable, avec et sans carrefours, 6 scénarios (même fichier, même sujet, rendu attendu, relais pris par deux sessions à la fois, travail prévu puis débloqué, aucun rapport).
 
 | Critère | Seuil |
 |---|---|
 | Collisions signalées avant l'écriture (Edit, Write) | 5 sur 5 |
 | Relais pris par deux sessions | 0 |
+| Travail débloqué signalé à l'employé concerné (lot 2) | 5 sur 5 |
 | Bloc affiché sans rapport avec la tâche | moins de 2 sur 10 |
 | Attente ajoutée, médiane | moins de 300 ms (lot 1) |
 | Taille moyenne du bloc | moins de 400 tokens |
