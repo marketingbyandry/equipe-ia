@@ -230,7 +230,7 @@ test('sous-agent : outils de génération payants et publication demandent l’a
     verdicts.push((await $.tool.call({ tool: 'mcp__claude_ai_Arcads__arcads_generate_video_kling_30', agentId: id })).deny)
   })
   await demanderA($, { employe: 'createur', demande: 'visuel' })
-  expect(verdicts[0]).toContain('Dépense de crédits (ElevenLabs/Arcads)')
+  expect(verdicts[0]).toContain('Dépense de crédits')
   expect(verdicts[1]).toContain('« ok publie »')
   // Hors sous-agent, le mod ne filtre pas ces outils.
   expect((await $.tool.call({ tool: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).deny).toBeUndefined()
@@ -392,6 +392,119 @@ test('l’accord est propre à l’employé refusé : celui du cm ne sert pas au
   await dire($, 'ok publie')
   await demanderA($, { employe: 'createur', demande: 'visuel' })
   expect(v[0]).toContain('Publication')
+})
+
+const REFUS_ENVOI_APPELE = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+const MAIL = 'mcp__claude_ai_HubSpot__manage_marketing_email'
+
+test('appelé autonome (Marketeur) : l’e-mailing HubSpot attend « ok envoie », « ok publie » ne suffit pas, puis un seul appel passe', async ($, on) => {
+  const v: any[] = []
+  const envoyer = async (id: string) => {
+    v.push((await $.tool.call({ tool: MAIL, agentId: id })).deny)
+  }
+  const m = await demarrerCommande($, on, 'builder', envoyer)
+  await demanderA($, { employe: 'marketeur', demande: 'newsletter' })
+  expect(v[0]).toBe(REFUS_ENVOI_APPELE)
+  await reponse($, 'en attente de ton accord')
+  // « ok publie » n'accorde pas un envoi, et périme le refus : il faut un nouveau refus avant « ok envoie ».
+  await dire($, 'ok publie')
+  await demanderA($, { employe: 'marketeur', demande: 'newsletter 2' })
+  expect(v[1]).toBe(REFUS_ENVOI_APPELE)
+  await reponse($, 'toujours en attente')
+  await dire($, 'ok envoie')
+  m.surSpawn = async (id) => {
+    await envoyer(id)
+    await envoyer(id)
+    return RENDU
+  }
+  await demanderA($, { employe: 'marketeur', demande: 'newsletter 3' })
+  expect(v[2]).toBeUndefined()
+  expect(v[3]).toBe(REFUS_ENVOI_APPELE)
+  expect(m.appels.filter((a) => a.tool === MAIL)).toHaveLength(1)
+})
+
+test('appelé : Raylight send_feedback (envoi et dépense) affiche « ok envoie », le seul accord qui l’ouvre', async ($, on) => {
+  const v: any[] = []
+  await demarrerCommande($, on, 'builder', async (id) => {
+    v.push((await $.tool.call({ tool: 'mcp__claude_ai_Raylight__send_feedback', agentId: id })).deny)
+  })
+  await demanderA($, { employe: 'createur', demande: 'retour' })
+  expect(v[0]).toBe(REFUS_ENVOI_APPELE)
+  await dire($, 'ok publie')
+  await demanderA($, { employe: 'createur', demande: 'retour 2' })
+  expect(v[1]).toBe(REFUS_ENVOI_APPELE)
+  await dire($, 'ok envoie')
+  await demanderA($, { employe: 'createur', demande: 'retour 3' })
+  expect(v[2]).toBeUndefined()
+})
+
+const REFUS_DEPENSE_APPELE = 'Dépense de crédits à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+
+const GENERATIONS = ['mcp__artlist__generate_video', 'mcp__raylight__export_video'] as const
+
+for (const outil of GENERATIONS)
+  test(`Créateur appelé : ${outil} attend « ok publie », « ok envoie » n’ouvre rien, puis un seul appel passe`, async ($, on) => {
+    const v: any[] = []
+    const depenser = async (id: string) => {
+      v.push((await $.tool.call({ tool: outil, agentId: id })).deny)
+    }
+    const m = await demarrerCommande($, on, 'builder', depenser)
+    await demanderA($, { employe: 'createur', demande: 'vidéo' })
+    expect(m.spawns[0].subagent_type).toBe('equipe-ia:createur')
+    expect(v[0]).toBe(REFUS_DEPENSE_APPELE)
+    await reponse($, 'en attente de ton accord')
+    await dire($, 'ok envoie')
+    await demanderA($, { employe: 'createur', demande: 'vidéo 2' })
+    expect(v[1]).toBe(REFUS_DEPENSE_APPELE)
+    await reponse($, 'toujours en attente')
+    await dire($, 'ok publie')
+    m.surSpawn = async (id) => {
+      await depenser(id)
+      await depenser(id)
+      return RENDU
+    }
+    await demanderA($, { employe: 'createur', demande: 'vidéo 3' })
+    expect(v[2]).toBeUndefined()
+    expect(v[3]).toBe(REFUS_DEPENSE_APPELE)
+    expect(m.appels.filter((a) => a.tool === outil)).toHaveLength(1)
+  })
+
+test('Créateur titulaire, hors appel : Artlist et Raylight passent sans accord, comme en 0.6.2', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await dire($, '@createur fais la vidéo')
+  for (const tool of GENERATIONS) {
+    expect((await $.tool.call({ tool })).deny).toBeUndefined()
+    expect(m.appels.filter((a) => a.tool === tool)).toHaveLength(1)
+  }
+})
+
+test('titulaire autonome hors appel (Marketeur) : l’e-mailing HubSpot passe sans accord, comme en 0.6.1', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await dire($, '@marketeur prépare la newsletter')
+  expect((await $.tool.call({ tool: MAIL })).deny).toBeUndefined()
+  expect(m.appels.filter((a) => a.tool === MAIL)).toHaveLength(1)
+})
+
+test('appelé demande-d-abord (Service client) : envoi refusé avec « ok envoie », puis un seul appel passe, comme en 0.6.1', async ($, on) => {
+  const v: any[] = []
+  const repondre = async (id: string) => {
+    v.push((await $.tool.call({ tool: 'mcp__claude_ai_Gmail__reply', agentId: id })).deny)
+  }
+  const m = await demarrerCommande($, on, 'builder', repondre)
+  await demanderA($, { employe: 'service-client', demande: 'réponds au client' })
+  expect(v[0]).toBe(REFUS_ENVOI_APPELE)
+  await dire($, 'ok envoie')
+  m.surSpawn = async (id) => {
+    await repondre(id)
+    await repondre(id)
+    return RENDU
+  }
+  await demanderA($, { employe: 'service-client', demande: 'réponds au client 2' })
+  expect(v[1]).toBeUndefined()
+  expect(v[2]).toBe(REFUS_ENVOI_APPELE)
+  expect(m.appels.filter((a) => a.tool === 'mcp__claude_ai_Gmail__reply')).toHaveLength(1)
 })
 
 test('tour principal interrompu : l’attente est purgée, l’agent arrêté, la ligne « en cours » part', async ($, on) => {

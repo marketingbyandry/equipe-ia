@@ -105,11 +105,11 @@ test('git push avec options avant push : refusé (Veilleur) / signalé (Maintena
   expect(decider({ ...veilleur, outil: 'Bash', commande: 'git commit -m "notes"', autorisationPublication: false }).refuser).toBeDefined()
 })
 
+const REFUS_DEPENSE_APPELE = 'Dépense de crédits à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+
 test('sous-agent appelé : le refus nomme le cas (publication, dépense de crédits) et dit comment autoriser', () => {
   const base = { liberte: 'autonome', cle: 'createur', autorisationPublication: false, enSousAgent: true } as const
-  const dep = decider({ ...base, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image' }).refuser
-  expect(dep).toContain('Dépense de crédits (ElevenLabs/Arcads)')
-  expect(dep).toContain('« ok publie »')
+  expect(decider({ ...base, outil: 'mcp__claude_ai_ElevenLabs__creative_generate_image' })).toEqual({ refuser: REFUS_DEPENSE_APPELE })
   const pub = decider({ ...base, outil: 'mcp__buffer__create_post' }).refuser
   expect(pub).toContain('Publication')
   expect(pub).toContain('« ok publie »')
@@ -124,6 +124,63 @@ test('sous-agent appelé : ElevenLabs, Arcads et Raylight demandent l’accord s
     expect(decider({ ...base, outil })).toEqual({})
   expect(decider({ ...base, outil: 'Agent' }).refuser).toContain('Un seul niveau')
   expect(decider({ ...base, outil: 'Agent', enSousAgent: false })).toEqual({})
+})
+
+// Vrais noms relevés le 15/12/2026 dans les listes d'outils des serveurs, sans en appeler un seul. Le connecteur claude.ai et le serveur local portent les mêmes noms (l'authentification de Raylight n'a été vue qu'en local).
+const mots = (s: string) => s.trim().split(/\s+/)
+const VRAIS_NOMS = [
+  {
+    serveurs: ['mcp__artlist__', 'mcp__claude_ai_artlist__'],
+    libre: mots(`get_balance get_generation_cost get_generation_status get_model_config get_recent_uploads get_style_kit get_track list_generations list_models
+      list_references list_style_kits list_voices search_music search_sfx`),
+    depense: mots(`add_style_kit_item authenticate clone_voice complete_authentication confirm_upload create_style_kit delete_style_kit_item download_generation download_track
+      generate_3d_model generate_batch generate_image generate_music generate_video generate_voiceover render_draft update_style_kit_item upload_audio upload_image upload_video upload_widget`),
+    envoi: [],
+  },
+  {
+    serveurs: ['mcp__raylight__', 'mcp__claude_ai_Raylight__'],
+    libre: mots(`check_sync explain_pose get_api_monitoring get_brand get_data_sharing get_design_guide get_editor_capabilities get_editor_status get_export get_import_report
+      get_import_status get_motion_reference get_op_reference get_production get_project_overview get_remake get_screen get_shot_details get_workspace_billing list_comments
+      list_productions list_projects list_recipes list_remakes list_takes list_templates list_videos list_webhook_deliveries list_webhooks list_workspace_members measure_screen
+      read_docs read_screen_nodes render_filmstrip render_stills render_waveform search_docs search_motion_references`),
+    depense: mots(`add_comment apply_edits authenticate cancel_production cancel_remake code_to_layers comment_on_production complete_authentication create_production create_recipe
+      create_webhook critique_film decline_production delete_webhook discard_import_session discard_takes export_video extract_brand file_shared_project greenlight_production import_aep
+      invite_workspace_members keep_take plan_film publish_template redeliver_webhook remove_workspace_member request_workspace_credits resolve_comment revoke_workspace_invite
+      roll_webhook_secret run_recipe run_script save_as_video score_import_fidelity set_editor_mode set_editor_view set_workspace set_workspace_credit_policy set_workspace_member_role
+      start_from_template test_webhook transfer_workspace_ownership update_brand update_share_page update_template update_webhook upload_aep upload_media`),
+    envoi: ['reply_to_comment', 'resend_workspace_invite', 'send_feedback'],
+  },
+  {
+    // Les noms qui trompaient la règle de lecture, et des voisins restés libres. `show_your_app` : coût non prouvé, aucune description connue.
+    serveurs: ['mcp__claude_ai_Arcads__'],
+    libre: mots('arcads_get_credits arcads_show_creators arcads_show_video_templates'),
+    depense: mots('arcads_get_creator_stats arcads_get_social_post_comments arcads_search_creators arcads_search_social_posts arcads_show_social_posts arcads_show_your_app'),
+    envoi: [],
+  },
+  {
+    serveurs: ['mcp__claude_ai_ElevenLabs__'],
+    libre: mots('agents_get agents_get_merge_proposal agents_list agents_list_merge_proposals'),
+    depense: ['agents_review_merge_proposal'],
+    envoi: [],
+  },
+]
+
+test('vrais noms des serveurs payants : dans un appelé, la lecture est libre, le reste attend l’accord ; hors appelé, rien n’est contrôlé', () => {
+  const base = { liberte: 'autonome', cle: 'createur', autorisationPublication: false } as const
+  const attendu: Record<string, unknown> = {}
+  const obtenu: Record<string, unknown> = {}
+  const horsAppele: string[] = []
+  for (const { serveurs, libre, depense, envoi } of VRAIS_NOMS)
+    for (const serveur of serveurs)
+      for (const [noms, decision] of [[libre, {}], [depense, { refuser: REFUS_DEPENSE_APPELE }], [envoi, { refuser: REFUS_ENVOI_APPELE }]] as const)
+        for (const nom of noms) {
+          const outil = serveur + nom
+          attendu[outil] = decision
+          obtenu[outil] = decider({ ...base, outil, enSousAgent: true })
+          if (decider({ ...base, outil }).refuser !== undefined) horsAppele.push(outil)
+        }
+  expect(obtenu).toEqual(attendu)
+  expect(horsAppele).toEqual([])
 })
 
 // Lecture seule : liste blanche. Chaque contournement connu de l'ancienne liste noire est refusé.
@@ -186,6 +243,19 @@ test('envoi : accordé avec l accord ; l Enquêteur est soumis comme le Service 
 
 test('envoi dans un sous-agent : le refus dit d écrire « ok envoie » dans le chat', () => {
   expect(decider({ ...sc, outil: 'mcp__claude_ai_Gmail__reply', autorisationPublication: false, enSousAgent: true }).refuser).toContain('« ok envoie »')
+})
+
+const REFUS_ENVOI_APPELE = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+
+test('appelé autonome : un envoi attend « ok envoie », même s il dépense (Raylight send_feedback) ; titulaire hors appel et appelé demande-d-abord inchangés', () => {
+  const marketeur = { liberte: 'autonome', cle: 'marketeur', autorisationPublication: false, enSousAgent: true } as const
+  const mail = 'mcp__claude_ai_HubSpot__manage_marketing_email'
+  expect(decider({ ...marketeur, outil: mail })).toEqual({ refuser: REFUS_ENVOI_APPELE })
+  expect(decider({ ...marketeur, outil: mail, autorisationPublication: true })).toEqual({})
+  expect(decider({ ...marketeur, cle: 'createur', outil: 'mcp__claude_ai_Raylight__send_feedback' })).toEqual({ refuser: REFUS_ENVOI_APPELE })
+  expect(decider({ ...marketeur, cle: 'createur', outil: 'mcp__claude_ai_Raylight__send_feedback', autorisationPublication: true })).toEqual({})
+  expect(decider({ ...marketeur, outil: mail, enSousAgent: false })).toEqual({})
+  expect(decider({ ...sc, outil: mail, autorisationPublication: false, enSousAgent: true })).toEqual({ refuser: REFUS_ENVOI_APPELE })
 })
 
 test('estAccordEnvoi : « ok envoie » en tête seulement, « ok publie » n en est pas un', () => {
