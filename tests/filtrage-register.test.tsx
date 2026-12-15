@@ -363,7 +363,7 @@ async function demarrerR($: any, on: any, reglage: string) {
   return m
 }
 const VERCEL = 'mcp__plugin_vercel_vercel__'
-const R1_CM = ['buy_domain', 'deploy_to_vercel', 'request_promote', 'create_or_transfer_domain'].map((n) => VERCEL + n)
+const R1_CM = ['buy_domain', 'deploy_to_vercel', 'request_promote', 'create_or_transfer_domain', 'get_access_to_vercel_url', 'update_bulk_redirect_version', 'update_route_versions'].map((n) => VERCEL + n)
 const R1_BUILDER: [string, string][] = [
   ['mcp__claude_ai_Google_Drive__share_file', A],
   ['mcp__plugin_small-business_slack__slack_schedule_message', E],
@@ -395,7 +395,7 @@ for (const reglage of ['priorite', 'strict', 'non']) {
     for (const [o] of R1_BUILDER) builder.push(await verdict($, m, o, o.endsWith('__exec') ? { command: 'workflows-send x' } : {}))
     // Sans titulaire, en strict, la boîte du Chef ne contient pas Vercel : caché.
     expect(sansTitulaire).toBe(reglage === 'strict' ? 'caché' : A)
-    expect(cm).toEqual([A, A, A, A])
+    expect(cm).toEqual(R1_CM.map(() => A))
     expect(builder).toEqual(R1_BUILDER.map(([, v]) => v))
   })
 }

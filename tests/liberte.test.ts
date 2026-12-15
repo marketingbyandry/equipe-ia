@@ -352,6 +352,50 @@ test('hors boîte : lire ou se connecter est libre, testé avant tout le reste (
   expect(decider({ ...builder, outil: 'mcp__plugin_small-business_tiktok__smart_plus_ad_create' })).toEqual({ refuser: REFUS_PUBLICATION_SOUS_AGENT })
 })
 
+// 2e relecture, trou a : `get_` en tête, mais l'outil ouvre un accès (doc Vercel : « Create a temporary shareable link »).
+test('hors boîte : ouvrir un accès protégé (access_to, bypass) est un partage, pas une lecture ; lister les Drive partagés reste libre', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  for (const nom of ['get_access_to_vercel_url', 'get_bypass_ip', 'patch_url_protection_bypass', 'update_project_protection_bypass']) {
+    const outil = `mcp__plugin_vercel_vercel__${nom}`
+    expect(decider({ ...builder, outil })).toEqual({ refuser: REFUS_ACTION_SOUS_AGENT })
+    expect(decider({ ...veilleur, outil, autorisationPublication: false }).refuser).toContain('Lecture seule')
+  }
+  // La lecture se teste avant l'accord, sinon `share` attraperait cette liste.
+  expect(decider({ ...builder, outil: 'mcp__claude_ai_Google_Drive__list_shared_drives' })).toEqual({})
+})
+
+// 2e relecture, trou b : ces outils peuvent tout écrire, ou mettent en production sans que leur nom le dise.
+test('hors boîte : une commande fourre-tout ou une mise en production attend l accord ; leurs lectures restent libres', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  const accord = [
+    'mcp__plugin_small-business_shopify__graphql_mutation',
+    'mcp__plugin_small-business_stripe__stripe_api_write',
+    'mcp__buffer__execute_mutation',
+    // Doc Vercel : « Promote a staging version to production » (redirections), puis la même promotion pour les règles de routage.
+    'mcp__plugin_vercel_vercel__update_bulk_redirect_version',
+    'mcp__plugin_vercel_vercel__update_route_versions',
+    // Faire pointer un domaine vers la production, comme assign_alias.
+    'mcp__plugin_vercel_vercel__add_project_domain',
+    'mcp__plugin_vercel_vercel__verify_project_domain',
+  ]
+  for (const outil of accord) expect(decider({ ...builder, outil })).toEqual({ refuser: REFUS_ACTION_SOUS_AGENT })
+  for (const nom of ['list_bulk_redirect_versions', 'list_project_route_versions', 'get_project_domain']) expect(decider({ ...builder, outil: `mcp__plugin_vercel_vercel__${nom}` })).toEqual({})
+  // Préparer des règles sans les promouvoir, ou restaurer une page Notion : l'avertissement suffit.
+  for (const outil of ['mcp__plugin_vercel_vercel__stage_routes', 'mcp__notion__notion-restore-version']) expect(decider({ ...builder, outil }).avertir).toContain(outil)
+})
+
+// 2e relecture, trou c : réglé par la règle de la 0.6.3, qui connaît aussi les serveurs locaux.
+test('hors boîte : dépenser par le serveur Raylight local attend l accord, comme par le connecteur claude.ai', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  for (const outil of ['mcp__raylight__export_video', 'mcp__claude_ai_Raylight__export_video']) expect(decider({ ...builder, outil })).toEqual({ refuser: REFUS_DEPENSE_SOUS_AGENT })
+})
+
+test('hors boîte : une consultation facturée (Arcads arcads_search_creators) attend l accord malgré son nom de lecture ; une consultation gratuite reste libre', () => {
+  const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
+  for (const nom of ['arcads_search_creators', 'arcads_search_social_posts', 'arcads_get_creator_stats', 'arcads_get_social_post_comments']) expect(decider({ ...builder, outil: `mcp__claude_ai_Arcads__${nom}` })).toEqual({ refuser: REFUS_DEPENSE_SOUS_AGENT })
+  expect(decider({ ...builder, outil: 'mcp__claude_ai_Raylight__get_export' })).toEqual({})
+})
+
 test('aucune garde plus lâche qu en 0.6.4, connexion mise à part : l appelé et le CM gardent leurs refus sur les lectures TikTok libérées hors boîte ; la lecture seule refuse toujours les écritures', () => {
   const createur = { liberte: 'autonome', cle: 'createur', autorisationPublication: false, enSousAgent: true } as const
   // Contrôle gratuit : libre dans l'appelé depuis la 0.6.3 (PR #22), pas du fait de cette PR.

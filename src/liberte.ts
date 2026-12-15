@@ -20,8 +20,8 @@ const OUTILS_LECTURE = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSe
 // Testé sur le nom de l'outil seul (après le dernier `__`) : le nom du serveur ne blanchit rien.
 // `_get` en fin de nom : lectures du connecteur TikTok for Business (advertiser_info_get, report_integrated_get) ; `measure_` : Raylight measure_screen.
 const MCP_LECTURE = /(^|[_-])(get|list|read|view|measure)[_-]|[_-]get$|search|fetch|query/
-// graphql et sql peuvent porter une mutation ou une écriture : jamais en lecture seule.
-export const MCP_ECRITURE = /graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec/
+// graphql et sql peuvent porter une mutation ou une écriture : jamais en lecture seule. access_to et bypass ouvrent un accès : Vercel get_access_to_vercel_url crée un lien de partage.
+export const MCP_ECRITURE = /graphql|sql|create|update|delete|send|publish|edit|manage|write|remove|move|generate|submit|exec|access_to|bypass/
 const BASH_LECTURE = ['ls', 'cat', 'head', 'tail', 'grep', 'wc', 'pwd', 'echo', 'which', 'stat', 'du', 'df', 'diff', 'find', 'basename', 'dirname', 'realpath']
 const GIT_LECTURE = ['log', 'status', 'diff', 'show', 'rev-parse', 'ls-files', 'blame', 'describe', 'shortlog', 'grep', 'ls-tree', 'cat-file', 'rev-list']
 
@@ -92,16 +92,18 @@ export const estEnvoi = (outil: string): boolean => {
 
 export const REFUS_AGENT_SOUS_AGENT = 'Un seul niveau : un employé appelé ne lance pas de sous-agent (outil Agent refusé).'
 
-export const REFUS_ACTION_SOUS_AGENT = 'Achat, déploiement, partage ou commande fourre-tout (exec) à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+export const REFUS_ACTION_SOUS_AGENT = 'Achat, déploiement, partage ou commande fourre-tout à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
 
 // Nom d'un outil MCP après son serveur, en minuscules (même découpe que les emprunts).
 const nomMcp = (outil: string): string => outil.split('__').slice(2).join('__').toLowerCase()
 const DESTRUCTION_MCP = /delete|remove|trash|destroy|purge/
-// Acheter, déployer (dont faire pointer un alias de domaine, Vercel assign_alias), partager, et `exec`, la commande fourre-tout de PostHog (décision d'Antoine : elle peut envoyer, publier ou dépenser).
-const ACTION_ACCORD = /buy|purchase|checkout|transfer|deploy|promote|rollback|rolling_release|alias|share|^exec$/
+// Acheter, puis mettre en production : déployer, promouvoir des règles Vercel (update_bulk_redirect_version, update_route_versions), faire pointer un domaine (assign_alias, add_project_domain).
+// Partager, dont ouvrir un accès protégé (access_to, bypass). Enfin les commandes fourre-tout, qui peuvent tout écrire : PostHog `exec` (décision d'Antoine), Shopify graphql_mutation, Buffer execute_mutation, Stripe stripe_api_write.
+const ACTION_ACCORD = /buy|purchase|checkout|transfer|deploy|promote|rollback|rolling_release|redirect_version|route_versions|alias|project_domain|share|access_to|bypass|mutation|api_write|^exec$/
 
 // Garde hors boîte, liste blanche : lire (même règle que la lecture seule) ou se connecter est libre, testé avant tout le reste ; tout autre outil MCP agit.
-export const agitMcp = (outil: string): boolean => outil.startsWith('mcp__') && !estAuth(outil) && !lectureMcp(outil)
+// Une consultation facturée agit aussi : Arcads arcads_search_creators a un nom de lecture mais coûte des crédits.
+export const agitMcp = (outil: string): boolean => outil.startsWith('mcp__') && !estAuth(outil) && (estDepense(outil) || !lectureMcp(outil))
 
 // Outil qui agit hors boîte et attend l'accord : le refus à montrer, ou null (avertissement seulement).
 // L'envoi d'abord : seul « ok envoie » l'ouvre (majAccords trie par estEnvoi) ; le reste s'ouvre par « ok publie ».
@@ -127,7 +129,7 @@ export function decider(o: { liberte: Liberte | null; cle: string | null; outil:
   if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'demande-d-abord' && estEnvoi(o.outil) && !o.autorisationPublication) return { refuser: o.enSousAgent ? REFUS_ENVOI_SOUS_AGENT : REFUS_ENVOI }
   // Outil MCP d'un autre employé, quel que soit le filtrage (en strict il était caché, en priorité il est offert), en liste blanche :
-  // lire ou se connecter est libre ; publier, envoyer (même programmé), dépenser, acheter, déployer, partager ou exec attend l'accord ; le reste avertit sans bloquer.
+  // lire ou se connecter est libre ; publier, envoyer (même programmé), dépenser, acheter, déployer, partager ou lancer une commande fourre-tout attend l'accord ; le reste avertit sans bloquer.
   if (o.horsBoite && agitMcp(o.outil)) {
     const refus = refusHorsBoite(o.outil)
     if (refus !== null) return o.autorisationPublication ? {} : { refuser: refus }

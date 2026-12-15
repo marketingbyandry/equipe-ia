@@ -16,7 +16,7 @@ import type { EnAttente, Fs } from '../src/vault'
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
 const combo = atom({ plugin: 'equipe-ia', key: 'combo' } as const, null as Combo | null, { shape: 'combo-1' })
-// Accord ciblé : un refus de publication, d'envoi ou de dépense (ou d'achat, déploiement, partage, exec hors boîte) est noté (employé, outil) ; « ok envoie » en tête de message convertit un refus d'envoi en accord, « ok publie » les autres, valable pour ce couple et pour le tour.
+// Accord ciblé : un refus de publication, d'envoi ou de dépense (ou d'achat, déploiement, partage, commande fourre-tout hors boîte) est noté (employé, outil) ; « ok envoie » en tête de message convertit un refus d'envoi en accord, « ok publie » les autres, valable pour ce couple et pour le tour.
 const refusPublication = atom({ plugin: 'equipe-ia', key: 'refusPublication' } as const, [] as Demande[], { shape: 'refus-publication-1' })
 const accordsPublication = atom({ plugin: 'equipe-ia', key: 'accordsPublication' } as const, [] as Demande[], { shape: 'accords-publication-1' })
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
