@@ -29,6 +29,7 @@ Première fois : `npx tsx scripts/creer-fiches.ts` crée les 13 notes depuis `Ag
   - publier une page d'artefact encore privée est libre aussi (`publish_version`, `publish_files`, `edit_version`). Déjà partagée (argument `shared_live`, que le serveur exige alors et vérifie), c'est une publication : « ok publie », même dans un employé appelé. Le reste du serveur garde sa règle, par exemple supprimer un artefact avertit ;
   - publier (les publications connues, et tout nom qui contient `publish`), envoyer (y compris programmer un envoi), dépenser (ElevenLabs, Arcads, Artlist et Raylight hors lecture), acheter (`buy`, `purchase`, `checkout`, `transfer`), mettre en production (`deploy`, `promote`, `rollback`, `rolling_release`, les versions de règles Vercel `redirect_version` et `route_versions`, ou faire pointer un domaine : `alias`, `project_domain`), partager (`share`, ou ouvrir un accès protégé : `access_to`, `bypass`, comme Vercel `get_access_to_vercel_url`) ou lancer une commande fourre-tout (PostHog `exec`, Shopify `graphql_mutation`, Buffer `execute_mutation`, Stripe `stripe_api_write`) attend ton accord. Même accord ciblé : refus noté, puis « ok envoie » en tête de message pour un envoi, « ok publie » pour le reste, un seul appel ;
   - tout le reste (écrire, téléverser, cliquer…) affiche un avertissement, sans bloquer, plus net pour une destruction (`delete`, `remove`, `trash`, `destroy`, `purge`) ;
+  - lire ou naviguer n'avertit plus, même quand le nom échappe à la règle de la lecture seule : un nom qui commence par un verbe de lecture (`firecrawl_scrape`, `run_report`, `arcads_get_credits`), les gestes de navigation d'un serveur qui pilote un navigateur ou l'écran (scrapling `browser_screenshot`, Chrome `navigate`), `make_request` en GET, le `computer` de Chrome pour une capture, un zoom ou un défilement. Cela tait seulement l'avertissement : la lecture seule refuse toujours ces outils. Une lecture au nom inhabituel (Vercel `filter_project_envs`) avertit encore : mieux vaut un avertissement de trop qu'une action passée sous silence ;
   - un employé appelé par `demander_a` n'y passe pas : ses outils viennent de son type, et il garde ses propres garde-fous (voir Commande interne).
 
 ## Mode Auto
@@ -88,6 +89,7 @@ L'employé en place, ou la session principale quand personne n'est en place, peu
 - Au milieu d'une conversation, la section de réveil est jointe au premier message qui suit le réveil ; elle est aussi ajoutée au prompt système à chaque composition, relue dans la note (une nouvelle ligne de journal du titulaire peut donc modifier ce prompt).
 - Un commit composé (`&&`, `;`, heredoc…) ne reçoit pas le trailer : la consigne injectée demande au modèle de l'ajouter.
 - Jarvis est affiché en lecture seule (nombre de restes ouverts). Le Chef d'orchestre et Jarvis ne proposent pas encore de réveil (v1.1).
+- Les listes de publications et d'envois portent le nom complet du serveur. Le même service branché autrement (HubSpot par un autre plugin, par exemple) n'y est pas reconnu : hors boîte, il avertit seulement.
 - Spec et plan : `docs/superpowers/`.
 
 ## Sécurité (0.4.2)

@@ -542,6 +542,78 @@ test('employé appelé : acheter ou mettre en production attend « ok publie »,
   expect(appele).toEqual([rendu(A), rendu(A), rendu('libre'), rendu(A)])
 })
 
+// Réglage du 15/12 : lire ou naviguer hors de sa boîte n'avertit plus, agir avertit toujours. Vrais noms, la plupart pris dans les appels réels.
+test('avertissements : plus aucun pour lire ou naviguer hors boîte, avec ou sans titulaire ; agir avertit toujours, la lecture seule refuse toujours de naviguer', async ($, on) => {
+  const m = await demarrerR($, on, 'priorite')
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: lecture-seule')
+  const CHROME = 'mcp__claude-in-chrome__'
+  const SCRAPLING = 'mcp__scrapling__'
+  const lire: [outil: string, args?: Record<string, unknown>][] = [
+    ...['make_request', 'browser_open', 'browser_screenshot', 'browser_observe', 'browser_network_requests', 'close_session'].map((n): [string] => [SCRAPLING + n]),
+    [SCRAPLING + 'session_make_request', { method: 'GET' }],
+    ...['navigate', 'find', 'tabs_context_mcp', 'tabs_create_mcp', 'tabs_close_mcp'].map((n): [string] => [CHROME + n]),
+    ...['screenshot', 'zoom', 'wait', 'scroll', 'scroll_to'].map((action): [string, Record<string, unknown>] => [CHROME + 'computer', { action }]),
+    ['mcp__firecrawl__firecrawl_scrape'],
+    ['mcp__firecrawl__firecrawl_map'],
+    ['mcp__claude_ai_Claude_Docs__read'],
+    ['mcp__claude_ai_Claude_Docs__guide'],
+    ['mcp__claude_ai_Claude_Docs__export'],
+    ['mcp__claude-artifacts__describe_capabilities'],
+    ['mcp__camofox__camofox_create_tab'],
+    ['mcp__camofox__camofox_snapshot'],
+    ['mcp__camofox__camofox_links'],
+    ['mcp__agent-desktop__desktop_find'],
+    ['mcp__computer-use__screenshot'],
+    ['mcp__analytics-mcp__run_report'],
+    ['mcp__codebase-memory__trace_path'],
+    ['mcp__plugin_ehai_ehai__studio_open'],
+    ['mcp__claude_ai_HubSpot__render_asset'],
+    ['mcp__claude_ai_Raylight__render_stills'],
+    ['mcp__claude_ai_Gmail__download_gmail_attachment'],
+    // « edit » et « exec » ne sont que des morceaux de mots : credits, editor, executions.
+    ['mcp__claude_ai_Arcads__arcads_get_credits'],
+    ['mcp__claude_ai_Raylight__get_editor_status'],
+    ['mcp__claude_ai_ElevenLabs__agents_get_tool_executions'],
+    ['mcp__notion__notion-get-suggested-edit'],
+  ]
+  const agir: [outil: string, args?: Record<string, unknown>][] = [
+    [SCRAPLING + 'make_request', { method: 'POST' }],
+    ...['browser_actions', 'browser_evaluate', 'browser_load_state'].map((n): [string] => [SCRAPLING + n]),
+    ...['left_click', 'type', 'key'].map((action): [string, Record<string, unknown>] => [CHROME + 'computer', { action }]),
+    ...['javascript_tool', 'browser_batch', 'form_input'].map((n): [string] => [CHROME + n]),
+    ['mcp__firecrawl__firecrawl_interact'],
+    ['mcp__camofox__camofox_export_storage_state'],
+    // Cocher une case, pas vérifier ; un nom double agit.
+    ['mcp__agent-desktop__desktop_check'],
+    [VERCEL + 'get_or_create_drive'],
+    [VERCEL + 'change_toolbar_thread_resolve_status'],
+    // Une requête peut porter une écriture.
+    ['mcp__buffer__execute_query'],
+    // Nom inventé : `forward` n'est un geste de navigation que dans un navigateur, ailleurs il transfère un message.
+    ['mcp__x__forward'],
+    ['mcp__computer-use__request_access'],
+    ['mcp__claude_ai_Claude_Docs__update'],
+    ['mcp__claude_ai_Gmail__untrash_thread'],
+    ['mcp__notion__notion-update-page'],
+  ]
+  // Rend les écarts, avec le nom de l'outil.
+  const ecarts = async (appels: typeof lire, attendu: string) => {
+    const v: string[] = []
+    for (const [outil, args] of appels) {
+      const obtenu = await verdict($, m, outil, args)
+      if (obtenu !== attendu) v.push(`${outil} ${JSON.stringify(args ?? {})} : ${obtenu}`)
+    }
+    return v
+  }
+  for (const message of ['bonjour', '@plume go']) {
+    await dire($, message)
+    expect(await ecarts(lire, 'libre')).toEqual([])
+    expect(await ecarts(agir, 'avertissement')).toEqual([])
+  }
+  await dire($, '@veilleur go')
+  for (const outil of [SCRAPLING + 'browser_screenshot', CHROME + 'navigate']) expect(await verdict($, m, outil)).toContain('Lecture seule')
+})
+
 test('EQUIPE_FILTRAGE=1 force le mode strict (le « oui » des bancs) malgré le store à non, sans l écrire', async ($, on) => {
   const m = brancher(on)
   m.store.set('filtrage', 'non')
