@@ -77,7 +77,14 @@ const parNom = (outil: string, noms: string[], prefixes: string[]) => noms.inclu
 // S'authentifier à un serveur (authenticate, complete_authentication) n'est ni publier ni dépenser.
 const estAuth = (outil: string): boolean => /__(authenticate|complete_authentication)$/.test(outil)
 
-export const estPublication = (outil: string): boolean => !estAuth(outil) && parNom(outil, PUBLICATION, PUBLICATION_PREFIXES)
+// Arguments de l'appel, tels que l'événement tool.call les porte.
+type Args = Record<string, unknown>
+// Publier une page d'artefact encore privée est libre (réglage du 15/12) ; déjà partagée, c'est une publication.
+// Le serveur exige `shared_live` pour republier une page partagée et refuse une valeur fausse : absent ou « owner », la page est privée.
+const PAGE_ARTEFACT = /^mcp__claude-artifacts__(publish_version|publish_files|edit_version)$/
+const pagePrivee = (outil: string, args: Args = {}): boolean => PAGE_ARTEFACT.test(outil) && (args.shared_live === undefined || args.shared_live === 'owner')
+
+export const estPublication = (outil: string, args?: Args): boolean => !estAuth(outil) && (parNom(outil, PUBLICATION, PUBLICATION_PREFIXES) || (PAGE_ARTEFACT.test(outil) && !pagePrivee(outil, args)))
 
 // Serveurs payants : dans un sous-agent appelé, tout outil qui n'est pas en lecture (nom contenant get_, list_, search, view_, probe, show_ ou read_) demande l'accord d'Antoine comme une publication.
 // Artlist et Raylight existent deux fois : connecteur claude.ai et serveur local. La casse compte.
@@ -129,32 +136,34 @@ export const agitMcp = (outil: string): boolean => outil.startsWith('mcp__') && 
 
 // Outil qui agit hors boîte et attend l'accord : le refus à montrer, ou null (avertissement seulement).
 // L'envoi d'abord : seul « ok envoie » l'ouvre (majAccords trie par estEnvoi) ; le reste s'ouvre par « ok publie ».
-export function refusHorsBoite(outil: string): string | null {
+export function refusHorsBoite(outil: string, args?: Args): string | null {
   if (estEnvoi(outil)) return REFUS_ENVOI_SOUS_AGENT
-  // Hors boîte, tout nom qui contient `publish` publie (Shopify theme_publish, publish-digital-product, artefacts publish_version).
-  if (estPublication(outil) || nomMcp(outil).includes('publish')) return REFUS_PUBLICATION_SOUS_AGENT
+  if (pagePrivee(outil, args)) return null
+  // Hors boîte, tout nom qui contient `publish` publie.
+  if (estPublication(outil, args) || nomMcp(outil).includes('publish')) return REFUS_PUBLICATION_SOUS_AGENT
   if (estDepense(outil)) return REFUS_DEPENSE_SOUS_AGENT
   return ACTION_ACCORD.test(nomMcp(outil)) ? REFUS_ACTION_SOUS_AGENT : null
 }
 
 // `horsBoite` : l'outil n'est pas dans la boîte de référence (titulaire, ou Chef sans titulaire : socle, fiche, emprunts) ; calculé sans le mode de filtrage.
-export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; commande?: string; sousType?: string; autorisationPublication: boolean; enSousAgent?: boolean; horsBoite?: boolean }): Decision {
+export function decider(o: { liberte: Liberte | null; cle: string | null; outil: string; args?: Args; commande?: string; sousType?: string; autorisationPublication: boolean; enSousAgent?: boolean; horsBoite?: boolean }): Decision {
   if (o.enSousAgent && o.outil === 'Agent') return { refuser: REFUS_AGENT_SOUS_AGENT }
   if (o.liberte === 'lecture-seule' && !lectureAutorisee(o))
     return { refuser: o.outil === 'Bash' ? "Lecture seule : cette commande Bash n'est pas une lecture évidente (ls, cat, grep, git log/status/diff…), elle est refusée." : `Lecture seule : ${o.outil} est refusé (seuls les outils de lecture sont permis).` }
   if (o.enSousAgent && !o.autorisationPublication) {
-    if (estPublication(o.outil)) return { refuser: REFUS_PUBLICATION_SOUS_AGENT }
+    if (estPublication(o.outil, o.args)) return { refuser: REFUS_PUBLICATION_SOUS_AGENT }
     // Avant la dépense : un outil qui envoie et dépense (Raylight send_feedback) ne s'ouvre que par « ok envoie » (majAccords trie par estEnvoi).
     if (estEnvoi(o.outil)) return { refuser: REFUS_ENVOI_SOUS_AGENT }
     if (estDepense(o.outil)) return { refuser: REFUS_DEPENSE_SOUS_AGENT }
   }
-  if (o.liberte === 'demande-d-abord' && estPublication(o.outil) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
+  if (o.liberte === 'demande-d-abord' && estPublication(o.outil, o.args) && !o.autorisationPublication) return { refuser: REFUS_PUBLICATION }
   if (o.liberte === 'demande-d-abord' && estEnvoi(o.outil) && !o.autorisationPublication) return { refuser: o.enSousAgent ? REFUS_ENVOI_SOUS_AGENT : REFUS_ENVOI }
   // Outil MCP d'un autre employé, quel que soit le filtrage (en strict il était caché, en priorité il est offert), en liste blanche :
   // lire ou se connecter est libre ; publier, envoyer (même programmé), dépenser, acheter, déployer, partager ou lancer une commande fourre-tout attend l'accord ; le reste avertit sans bloquer.
   if (o.horsBoite && agitMcp(o.outil)) {
-    const refus = refusHorsBoite(o.outil)
+    const refus = refusHorsBoite(o.outil, o.args)
     if (refus !== null) return o.autorisationPublication ? {} : { refuser: refus }
+    if (pagePrivee(o.outil, o.args)) return {}
     return { avertir: DESTRUCTION_MCP.test(nomMcp(o.outil)) ? `Destruction avec l'outil d'un autre employé (${o.outil}) : vérifie avant de continuer.` : `Action avec l'outil d'un autre employé (${o.outil}) : ni lecture ni connexion, vérifie avant de continuer.` }
   }
   // Troisième garde-fou, pour tous les employés (décision d'Antoine du 09/12) : publier, envoyer/dépenser, détruire.

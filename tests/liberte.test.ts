@@ -287,12 +287,12 @@ test('accord nié : « ok publie pas » et « ok envoie pas » ne valent pas acc
 // Liste blanche hors boîte (relecture du 13/12), avec de vrais noms d'outils.
 test('hors boîte : publier, envoyer (même programmé), dépenser, acheter, déployer, partager ou exec attend l accord, un seul appel', () => {
   const builder = { liberte: 'autonome', cle: 'builder', autorisationPublication: false, horsBoite: true } as const
-  const accord: [string, string][] = [
+  const accord: [outil: string, refus: string, args?: Record<string, unknown>][] = [
     ['mcp__buffer__create_post', REFUS_PUBLICATION_SOUS_AGENT],
-    // `publish` dans le nom publie : thème et produit Shopify (boîte du Builder), artefact (dans aucune boîte).
+    // `publish` dans le nom publie : thème et produit Shopify (boîte du Builder), artefact déjà partagé (dans aucune boîte).
     ['mcp__plugin_small-business_shopify__theme_publish', REFUS_PUBLICATION_SOUS_AGENT],
     ['mcp__plugin_small-business_shopify__publish-digital-product', REFUS_PUBLICATION_SOUS_AGENT],
-    ['mcp__claude-artifacts__publish_version', REFUS_PUBLICATION_SOUS_AGENT],
+    ['mcp__claude-artifacts__publish_version', REFUS_PUBLICATION_SOUS_AGENT, { shared_live: 'org' }],
     ['mcp__claude_ai_Gmail__send_message', REFUS_ENVOI_SOUS_AGENT],
     ['mcp__plugin_small-business_slack__slack_schedule_message', REFUS_ENVOI_SOUS_AGENT],
     // Envoi et dépense : seul « ok envoie » l'ouvre (majAccords trie par estEnvoi), le refus le dit.
@@ -307,10 +307,10 @@ test('hors boîte : publier, envoyer (même programmé), dépenser, acheter, dé
     // Commande fourre-tout de PostHog (décision d'Antoine) : elle peut envoyer, publier ou dépenser.
     ['mcp__claude_ai_Posthog__exec', REFUS_ACTION_SOUS_AGENT],
   ]
-  for (const [outil, refus] of accord) {
-    expect(decider({ ...builder, outil })).toEqual({ refuser: refus })
+  for (const [outil, refus, args] of accord) {
+    expect(decider({ ...builder, outil, args })).toEqual({ refuser: refus })
     // Avec l'accord, l'appel passe sans avertissement de plus.
-    expect(decider({ ...builder, outil, autorisationPublication: true })).toEqual({})
+    expect(decider({ ...builder, outil, args, autorisationPublication: true })).toEqual({})
   }
   expect(REFUS_ACTION_SOUS_AGENT).toContain('« ok publie »')
 })

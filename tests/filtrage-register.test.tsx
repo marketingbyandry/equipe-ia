@@ -478,6 +478,43 @@ for (const [outil, accord, lecture] of PUBLIENT_OU_ENVOIENT) {
   })
 }
 
+// Artefacts (réglage du 15/12) : publier une page privée est libre ; déjà partagée (`shared_live`), « ok publie » reste dû.
+const ARTEFACT = 'mcp__claude-artifacts__'
+for (const nom of ['publish_version', 'publish_files', 'edit_version']) {
+  test(`artefacts, ${nom} : libre sur une page privée ; sur une page partagée, un seul appel après « ok publie » (CM, hors boîte, employé appelé)`, async ($, on) => {
+    const m = await demarrerR($, on, 'priorite')
+    const publier = (shared_live?: string, agentId?: string) => verdict($, m, ARTEFACT + nom, { ...(shared_live ? { shared_live } : {}), ...(agentId ? { agentId } : {}) })
+    for (const [cle, refus] of [['cm', REFUS_PUBLICATION], ['builder', P]] as const) {
+      await dire($, `@${cle} go`)
+      const v = [await publier(), await publier('owner'), await publier('users'), await publier('public'), await publier('org')]
+      await dire($, 'ok publie')
+      // La page privée passe sans consommer l'accord.
+      v.push(await publier(), await publier('org'), await publier('org'))
+      expect(v).toEqual(['libre', 'libre', refus, refus, refus, 'libre', 'libre', refus])
+    }
+    const appele: string[] = []
+    m.surSpawn = async (id: string) => {
+      appele.push(await publier(undefined, id), await publier('org', id), await publier('org', id))
+      return 'rendu'
+    }
+    await demanderA($, { employe: 'createur', demande: 'mets la page à jour' })
+    await dire($, 'ok publie')
+    await demanderA($, { employe: 'createur', demande: 'mets la page à jour' })
+    expect(appele).toEqual(['libre', P, P, 'libre', 'libre', P])
+  })
+}
+
+test('artefacts : le reste du serveur garde sa règle (supprimer avertit, répondre à un commentaire attend « ok envoie ») ; la lecture seule ne publie pas', async ($, on) => {
+  const m = await demarrerR($, on, 'priorite')
+  m.disque[note('Veilleur')] = m.disque[note('Veilleur')]!.replace(/liberte: [\w-]+/, 'liberte: lecture-seule')
+  await dire($, '@builder go')
+  const v: string[] = []
+  for (const nom of ['delete_artifact', 'delete_asset', 'create_from_type', 'declare_capabilities', 'reply_shared_comment', 'read_artifact']) v.push(await verdict($, m, ARTEFACT + nom))
+  expect(v).toEqual(['avertissement', 'avertissement', 'avertissement', 'avertissement', E, 'libre'])
+  await dire($, '@veilleur go')
+  expect(await verdict($, m, ARTEFACT + 'publish_version')).toContain('Lecture seule')
+})
+
 test('EQUIPE_FILTRAGE=1 force le mode strict (le « oui » des bancs) malgré le store à non, sans l écrire', async ($, on) => {
   const m = brancher(on)
   m.store.set('filtrage', 'non')
