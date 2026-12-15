@@ -49,6 +49,11 @@ const SECRETS: ReadonlyArray<[RegExp, string]> = [
   [/(:\/\/)[^\s/:@]*:\S+@/g, `$1${MASQUE}@`],
   [/(\b[a-z][a-z0-9+.-]{0,20}:\/\/)[^\s/@]+@/gi, `$1${MASQUE}@`],
   [/(^|[\s"'(=])[^\s:/@"'(=]{1,64}:[^\s@]+@(?=[\w-]+\.)/g, `$1${MASQUE}@`],
+  // « curl -u nom:motdepasse ».
+  [/(\s(?:-u|--user)[ =]?["']?)[^\s:"']+:[^\s"']+/g, `$1${MASQUE}`],
+  // IBAN, puis numéro de carte en quatre groupes.
+  [/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/g, MASQUE],
+  [/\b\d{4}([ -]?)\d{4}\1\d{4}\1\d{4}\b/g, MASQUE],
   [/(hooks\.slack\.com\/|discord(?:app)?\.com\/api\/webhooks\/)\S+/gi, `$1${MASQUE}`],
   [/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g, MASQUE],
   [/\b(?:sk|pk|rk|ghp|gho|ghs|ghu|ghr|github_pat|glpat|xox[a-z]|hf|npm|nfp|figd|vcp|phc|phx|whsec|shpat)[-_][\w-]{8,}/gi, MASQUE],

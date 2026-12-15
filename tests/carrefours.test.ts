@@ -251,3 +251,18 @@ test('nettoyer : reste rapide sur un texte long et répétitif', () => {
     expect(Date.now() - debut).toBeLessThan(500)
   }
 })
+
+test('IBAN, numéro de carte et « curl -u » masqués, dates et versions gardées', () => {
+  for (const [texte, secret] of [
+    ['mon IBAN FR7612345678901234567890123 à changer', '123456'],
+    ['mon IBAN FR76 1234 5678 9012 3456 7890 123 à changer', '5678'],
+    ['carte 4970 1012 3456 7890', '1012'],
+    ['carte 4970101234567890', '1012'],
+    ['curl -u admin:Zebre42 https://exemple.fr', 'Zebre'],
+    ['curl --user "admin:Zebre42" https://exemple.fr', 'Zebre'],
+  ] as const) {
+    expect(nettoyer(texte)).not.toContain(secret)
+    expect(nettoyer(texte)).toContain('[masqué]')
+  }
+  for (const texte of ['Corrige src/tarif-2026-12-15.ts', 'Version 0.8.0 du 15/12/2026', 'Appelle le 06 12 34 56 78', 'git push -u origin carrefours']) expect(nettoyer(texte)).toBe(texte)
+})
