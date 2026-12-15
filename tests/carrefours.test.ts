@@ -229,3 +229,25 @@ test('sansSujet, titrePr, depotPrincipal', () => {
   expect(depotPrincipal('gitdir: /p/equipe-ia/.git/worktrees/essai\n')).toBe('/p/equipe-ia')
   expect(depotPrincipal('gitdir: ../.git/modules/x\n')).toBeNull()
 })
+
+test('nettoyer : secrets courants, avec ou sans deux-points', () => {
+  const cas = [
+    'AWS_SECRET_ACCESS_KEY=Zorglub99/K7MDENG', 'DB_PASS=Zorglub99', 'MOT_DE_PASSE=Zorglub99', 'secret_key=Zorglub99', 'CLIENT_SECRET=Zorglub99', 'API_TOKEN = Zorglub99', 'SMTP_PWD: Zorglub99', 'SERVICE_KEY=Zorglub99',
+    'mot de passe Zorglub99', 'mot de passe Zorglub', 'password Zorglub', "mon mot de passe c'est Zorglub99", 'le mdp du wifi est Zorglub99', 'clé API : Zorglub99', 'la clé est Zorglub99', '{"password": "Zorglub99"}', 'mdp: abc,Zorglub99',
+    'antoine:Zorglub99@ftp.exemple.fr', 'postgres://bob:a/Zorglub99@hote/base', 'https://x.exemple/?access_token=Zorglub99',
+    'https://hooks.slack.com/services/T000/B000/Zorglub99', 'https://discord.com/api/webhooks/123/Zorglub99', 'figd_Zorglub99abcdefgh', 'nfp_Zorglub99abcdefgh', 're_Zorglub99_123456789012', 'EAAZorglub99def456ghi789jkl012',
+  ]
+  expect(cas.filter((c) => nettoyer(c).includes('Zorglub'))).toEqual([])
+})
+
+test('nettoyer : un sujet ordinaire qui parle de mot de passe, de clé ou de jeton reste lisible', () => {
+  for (const s of ['corriger la page mot de passe oublié', 'le passage en clé de voûte', 'réduire les tokens du démarrage', 'écrire à jean@exemple.fr à 10:30', 'le Passeport : refonte de la page']) expect(nettoyer(s)).toBe(s)
+})
+
+test('nettoyer : reste rapide sur un texte long et répétitif', () => {
+  for (const s of ['a-'.repeat(2000), 'a1b-'.repeat(1000), 'password '.repeat(440), 'mot de passe du '.repeat(250), 'a:'.repeat(2000), 'x'.repeat(4000)]) {
+    const debut = Date.now()
+    nettoyer(s)
+    expect(Date.now() - debut).toBeLessThan(500)
+  }
+})

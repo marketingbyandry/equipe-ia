@@ -39,23 +39,39 @@ export type Collision = { session: string; employe: string; projet: string; suje
 export const vide = (session: string): FichierSession => ({ v: 1, session, clos: false, traces: [] })
 
 const MASQUE = '[masqué]'
+// Mots qui annoncent une valeur secrète, seuls ou dans un nom de variable (AWS_SECRET_ACCESS_KEY, DB_PASS, secret_key).
+const ANNONCE = String.raw`(?:mots?[ _-]?de[ _-]?passe|mdp|passw(?:or)?d|passphrase|pass(?![a-z])|pwd|secret|token|jeton|credential|_key(?![a-z])|(?:api|access|private|secret)[ _-]?key|cl[ée][ _-]?(?:api|secr[èe]te|priv[ée]e))`
+// Mots ordinaires après « mot de passe » : ils ne sont pas le mot de passe.
+const ORDINAIRE = String.raw`(?:oubli\S*|perdu\S*|incorrect\S*|invalid\S*|expir\S*|trop|reset|forgot\S*|utilisateur\S*|client\S*|admin\S*|de|du|des|d['’]\S*|le|la|les|l['’]\S*|c['’]est|un|une|à|a|au|aux|pour|par|et|ou|dans|sur|sans|avec|en|est|qui|que|ne|non|page|for|is|in|on|and|or|to|the)`
 const SECRETS: ReadonlyArray<[RegExp, string]> = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, MASQUE],
-  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, `$1${MASQUE}@`],
+  // Identifiants dans une adresse, avec ou sans protocole (le mot de passe peut contenir « / »).
+  [/(:\/\/)[^\s/:@]*:\S+@/g, `$1${MASQUE}@`],
+  [/(\b[a-z][a-z0-9+.-]{0,20}:\/\/)[^\s/@]+@/gi, `$1${MASQUE}@`],
+  [/(^|[\s"'(=])[^\s:/@"'(=]{1,64}:[^\s@]+@(?=[\w-]+\.)/g, `$1${MASQUE}@`],
+  [/(hooks\.slack\.com\/|discord(?:app)?\.com\/api\/webhooks\/)\S+/gi, `$1${MASQUE}`],
   [/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g, MASQUE],
-  [/\b(?:sk|pk|rk|ghp|gho|ghs|ghu|ghr|github_pat|glpat|xox[a-z]|hf|npm|vcp|phc|phx|whsec|shpat)[-_][\w-]{8,}/gi, MASQUE],
+  [/\b(?:sk|pk|rk|ghp|gho|ghs|ghu|ghr|github_pat|glpat|xox[a-z]|hf|npm|nfp|figd|vcp|phc|phx|whsec|shpat)[-_][\w-]{8,}/gi, MASQUE],
+  [/\bre_(?=\w*\d)\w{16,}|\bEAA(?=[A-Za-z]*\d)\w{20,}/g, MASQUE],
   [/\b(?:AKIA|ASIA)[A-Z0-9]{12,}|\bAIza[\w-]{20,}/g, MASQUE],
   [/\b(bearer|basic)\s+[\w.~+/=-]{8,}/gi, `$1 ${MASQUE}`],
-  [/((?:mot de passe|mdp|password|passwd|pwd|passphrase|secret|token|jeton|api[ _-]?key|cl[ée] (?:api|secr[èe]te))["']?\s*(?:[:=]|\best\b|\bis\b)\s*)(?:"[^"]*"|'[^']*'|[^\s"',;]+)/gi, `$1${MASQUE}`],
+  // « DB_PASS=x », « "password": "x" », « mot de passe : x », « mot de passe c'est x ».
+  [new RegExp(String.raw`(${ANNONCE}[\w-]{0,40}["']?\s*(?:[:=]|(?<=\s)(?:est|is|vaut|c['’]est)(?=\s))\s*)(?:"[^"]*"|'[^']*'|\S+)`, 'gi'), `$1${MASQUE}`],
+  // « mot de passe x » : le mot qui suit, sauf s'il est ordinaire.
+  [new RegExp(String.raw`(\b(?:mot de passe|mdp|password|passwd|passphrase)\s+)(?!${ORDINAIRE}(?:[\s,.;:!?)]|$))(?!\[masqué\])\S+`, 'gi'), `$1${MASQUE}`],
+  // « le mdp du wifi est x1 », « la clé est x1 » : un mot à chiffre peu après.
+  [/(\b(?:mot de passe|mdp|password|passwd|passphrase|code pin)(?:\s+[^\s\d]{1,20}){0,4}?\s+)(?=\S*\d)\S+/gi, `$1${MASQUE}`],
+  [/(\bcl[ée]\s*(?:[:=]|\s(?:est|vaut|c['’]est)\s)\s*)(?=\S*\d)\S+/gi, `$1${MASQUE}`],
   // Longue suite où lettres et chiffres s'entremêlent (au moins 3 passages de l'un à l'autre) : clé ou empreinte, pas un nom de fichier daté.
   [/\b(?=(?:[\w-]*?(?:[a-z]\d|\d[a-z])){3})[\w-]{32,}/gi, MASQUE],
 ]
 
+// Un texte très long est ramené à son début, sans couper un mot (un secret entamé ne serait plus reconnu).
+export const debutDe = (texte: string): string => (texte.length <= 4000 ? texte : texte.slice(0, 4000).replace(/\S*$/, ''))
+
 // Texte d'une trace : secrets retirés avant la coupe, une ligne, sans chevrons (une trace ne doit pas imiter une balise du moteur).
 export function nettoyer(texte: string, max = 100): string {
-  // Un texte très long est d'abord ramené à son début, sans couper un mot (un secret entamé ne serait plus reconnu).
-  const debut = texte.length <= 4000 ? texte : texte.slice(0, 4000).replace(/\S*$/, '')
-  const sans = SECRETS.reduce((s, [re, par]) => s.replace(re, par), debut)
+  const sans = SECRETS.reduce((s, [re, par]) => s.replace(re, par), debutDe(texte))
   const ligne = sans.replace(/[<>]/g, ' ').replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim()
   return ligne.length <= max ? ligne : ligne.slice(0, max - 1) + '…'
 }
@@ -254,6 +270,9 @@ export function chercherCollision(sessions: FichierSession[], moi: string, chemi
 
 // Message sans sujet propre (« ok », « continue ») : il ne remplace pas celui en cours.
 export const sansSujet = (texte: string): boolean => motsRares(texte.slice(0, MAX_SUJET)).length === 0
+
+// Description d'un appel par demander_a (« Plume · Refaire la grille #3 ») : seule la demande est un sujet.
+export const demandeSeule = (description: string): string => /^[^·]+ · (.+) #\d+$/.exec(description)?.[1] ?? description
 
 // Titre d'une commande `gh pr create`, s'il est écrit entre guillemets.
 export const titrePr = (commande: string): string | null => /(?:--title|-t)[ =](?:"((?:[^"\\]|\\.)+)"|'([^']+)')/.exec(commande)?.slice(1).find((x) => x !== undefined) ?? null

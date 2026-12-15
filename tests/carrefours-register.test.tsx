@@ -339,3 +339,76 @@ test('six Edit en parallèle : aucune trace perdue', async ($, on) => {
   await Promise.all(Array.from({ length: 6 }, (_, i) => editer($, `${DEPOT}/src/f${i}.ts`)))
   expect(traces(m, 'fichier')).toHaveLength(6)
 })
+
+test('collision : un refus resté sans nouvel essai expire après 30 minutes', async ($, on) => {
+  const m = await preparer($, on)
+  autre(m, [touche(FICHIER, 'src/liberte.ts')])
+  expect((await editer($)).deny).toBeDefined()
+  await m.horloge.advance(180 * MIN)
+  autre(m, [touche(FICHIER, 'src/liberte.ts', { t: m.horloge.now() - MIN })])
+  expect((await editer($)).deny).toBeDefined()
+  await m.horloge.advance(5000)
+  expect((await editer($)).deny).toBeUndefined()
+})
+
+test('collision : un refus ne vaut que pour la session signalée', async ($, on) => {
+  const m = await preparer($, on)
+  autre(m, [touche(FICHIER, 'src/liberte.ts')])
+  expect((await editer($)).deny).toContain('Builder')
+  await m.horloge.advance(5000)
+  autre(m, [touche(FICHIER, 'src/liberte.ts', { t: m.horloge.now(), employe: 'Plume' })], 's3')
+  expect((await editer($)).deny).toContain('Plume')
+  await m.horloge.advance(5000)
+  expect((await editer($)).deny).toBeUndefined()
+})
+
+test('son propre fichier illisible un instant : relu, aucune trace perdue', async ($, on) => {
+  const m = await preparer($, on)
+  for (let i = 0; i < 5; i++) await editer($, `${DEPOT}/src/f${i}.ts`)
+  m.lecturesRatees = 1
+  await editer($, `${DEPOT}/src/f9.ts`)
+  expect(traces(m, 'fichier')).toHaveLength(6)
+})
+
+test('son propre fichier durablement illisible ou abîmé : jamais écrasé, noté au journal debug', async ($, on) => {
+  const m = await preparer($, on)
+  await editer($)
+  const avant = m.disque[`${DIR}/s1.json`]
+  m.lecturesRatees = 99
+  await dire($, 'garde de dépense')
+  await editer($, `${DEPOT}/src/f9.ts`)
+  m.lecturesRatees = 0
+  expect(m.disque[`${DIR}/s1.json`]).toBe(avant)
+  expect(m.logs.some((l) => l.includes('carrefours fichier'))).toBe(true)
+  m.disque[`${DIR}/s1.json`] = '{"v":1,"sess'
+  await editer($, `${DEPOT}/src/f9.ts`)
+  expect(m.disque[`${DIR}/s1.json`]).toBe('{"v":1,"sess')
+})
+
+test('secrets : masquage du moteur d’abord, filtre local ensuite, et seul si le moteur échoue', async ($, on) => {
+  const m = await preparer($, on)
+  m.masquer = (t) => t.replace('Fantasio', '[REDACTED]')
+  await dire($, 'garde Fantasio et DB_PASS=Zorglub99')
+  expect(traces(m, 'presence')[0]!.sujet).toBe('garde [REDACTED] et DB_PASS=[masqué]')
+  m.masquer = () => {
+    throw new Error('refusé')
+  }
+  await dire($, 'tarif mobile et DB_PASS=Zorglub99')
+  expect(traces(m, 'presence')[0]!.sujet).toBe('tarif mobile et DB_PASS=[masqué]')
+})
+
+test('demander_a : le sujet de la présence est la demande, sans nom ni numéro', async ($, on) => {
+  const m = await preparer($, on)
+  // Même description que celle que demander_a compose ; lancée d'ici, car le moteur d'essai ne rend pas l'id d'un sous-agent lancé par le mod.
+  await lancer($, { subagentType: 'equipe-ia:plume', description: 'Plume · Refaire la grille #1' })
+  expect(traces(m, 'presence')).toMatchObject([{ employe: 'Plume', sujet: 'Refaire la grille' }])
+})
+
+test('dépassement de la limite d’attente : noté au journal debug', async ($, on) => {
+  const m = await preparer($, on)
+  m.lenteur = async (chemin) => (chemin === DIR ? m.horloge.sleep(5000) : undefined)
+  const essai = editer($)
+  for (let i = 0; i < 15 && ecrits(m) === 0; i++) await m.horloge.advance(100)
+  expect((await essai).deny).toBeUndefined()
+  expect(m.logs.some((l) => l.includes('carrefours collision') && l.includes('1000 ms'))).toBe(true)
+})

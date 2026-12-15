@@ -1,5 +1,5 @@
 import { EMPLOYES, employePourAgent } from '../src/equipe'
-import { JOURS_14, MIN_30, chercherCollision, composerBloc, depotPrincipal, deposer, idPresence, lireSession, marquerVus, nettoyer, presenceDe, refusCollision, retirer, sansSujet, selectionner, vide } from '../src/carrefours'
+import { JOURS_14, MIN_30, chercherCollision, composerBloc, debutDe, demandeSeule, depotPrincipal, deposer, idPresence, lireSession, marquerVus, nettoyer, presenceDe, refusCollision, retirer, sansSujet, selectionner, vide } from '../src/carrefours'
 import type { FichierSession, Moi, Trace } from '../src/carrefours'
 import { employe, force, proc } from './actions'
 import type { Dollar } from './actions'
@@ -14,7 +14,7 @@ const BUDGET_COLLISION_MS = 1000
 const MEME_REPONSE_MS = 1000
 const JOUR = 24 * 3600 * 1000
 
-// Alertes données, par auteur et chemin. `attend` : refusé, le prochain essai passera ; `vuA` : ce qui a été modifié avant est connu de l'auteur.
+// Alertes données, par auteur, chemin et session signalée. `attend` : refusé, le prochain essai passera (pendant 30 minutes) ; `vuA` : ce qui a été modifié avant est connu de l'auteur.
 const alertes = new Map<string, { attend: boolean; vuA: number }>()
 // Fichiers des autres sessions déjà lus, valables tant que leur date et leur taille ne bougent pas.
 const lus = new Map<string, { mtimeMs: number; size: number; f: FichierSession }>()
@@ -47,11 +47,14 @@ async function dossier($: Dollar): Promise<string> {
   return `${home}/.claude/equipe-ia/carrefours`
 }
 
-// Attend `tache` au plus `ms` ; null si elle n'a pas fini (elle continue alors sans être attendue).
-async function borner<T>($: Dollar, ms: number, tache: Promise<T>): Promise<T | null> {
+// Attend `tache` au plus `ms` ; null si elle n'a pas fini (elle continue alors sans être attendue, et le dépassement est noté).
+async function borner<T>($: Dollar, ou: string, ms: number, tache: Promise<T>): Promise<T | null> {
   let minuteur: { cancel: () => void } | undefined
   const limite = new Promise<null>((ok) => {
-    minuteur = $.clock.after(Math.max(1, ms), () => ok(null))
+    minuteur = $.clock.after(Math.max(1, ms), () => {
+      noter($, ou, `limite de ${ms} ms dépassée`)
+      ok(null)
+    })
   })
   try {
     return await Promise.race([tache, limite])
@@ -62,12 +65,9 @@ async function borner<T>($: Dollar, ms: number, tache: Promise<T>): Promise<T | 
 }
 
 async function lireFichier($: Dollar, chemin: string): Promise<FichierSession | null> {
-  // Un lecteur peut tomber sur un fichier à moitié écrit : second essai.
-  for (let essai = 0; essai < 2; essai++) {
-    const f = lireSession(await $.fs.read(chemin))
-    if (f !== null) return f
-  }
-  return null
+  // Un lecteur peut tomber sur un fichier à moitié écrit ou occupé : second essai.
+  const premier = await $.fs.read(chemin).then(lireSession, () => null)
+  return premier ?? lireSession(await $.fs.read(chemin))
 }
 
 // Sessions des autres, modifiées depuis `depuis` ; un fichier illisible est ignoré.
@@ -86,8 +86,13 @@ async function lireAutres($: Dollar, sid: string, depuis: number): Promise<Fichi
   return fichiers.filter((f): f is FichierSession => f !== null)
 }
 
+// Vide seulement si le fichier n'existe pas. Illisible, il lève : repartir de vide effacerait les traces et `vus` à l'écriture suivante.
 async function lireMien($: Dollar, sid: string): Promise<FichierSession> {
-  return (await lireFichier($, `${await dossier($)}/${sid}.json`).catch(() => null)) ?? vide(sid)
+  const chemin = `${await dossier($)}/${sid}.json`
+  if (!(await $.fs.exists(chemin))) return vide(sid)
+  const f = await lireFichier($, chemin)
+  if (f === null) throw new Error(`fichier de traces illisible, laissé tel quel : ${chemin}`)
+  return f
 }
 
 // Une écriture à la fois : deux outils ou deux sous-agents du même processus ne se perdent pas une trace.
@@ -101,6 +106,16 @@ function modifierMien($: Dollar, sid: string, changer: (f: FichierSession) => Fi
   const suite = chaine.then(tache, tache)
   chaine = suite.catch(() => undefined)
   return suite
+}
+
+// Sujet masqué par le moteur d'abord ($.session.redact), par le filtre local ensuite ; par le filtre local seul si le moteur refuse.
+async function masquer($: Dollar, texte: string): Promise<string> {
+  const debut = debutDe(texte)
+  const vu = await $.session.redact(debut).catch((err) => {
+    noter($, 'masquage du moteur', err)
+    return debut
+  })
+  return nettoyer(vu)
 }
 
 // Texte nettoyé avant d'aller sur le disque, pas seulement à l'affichage.
@@ -162,9 +177,10 @@ export async function carrefourMessage($: Dollar, texte: string, titulaire: stri
     if (!(await carrefoursActifs($))) return null
     const debut = await $.clock.now()
     const sid = await $.session.id()
-    const presence = (f: FichierSession): FichierSession => {
+    const propreSujet = masquer($, texte)
+    const presence = (sujetNeuf: string) => (f: FichierSession): FichierSession => {
       const avant = presenceDe(f)?.sujet
-      const sujet = sansSujet(texte) && avant !== undefined ? avant : texte
+      const sujet = sansSujet(texte) && avant !== undefined ? avant : sujetNeuf
       return deposer(f, propre({ id: idPresence(), type: 'presence', t: debut, employe: nomTitulaire(titulaire), projet: proc.projet, depot: proc.depot ?? undefined, sujet }), debut)
     }
     const preparer = async () => {
@@ -173,13 +189,16 @@ export async function carrefourMessage($: Dollar, texte: string, titulaire: stri
       const complet = sansSujet(texte) ? `${texte}\n${presenceDe(mien)?.sujet ?? ''}` : texte
       return composerBloc(selectionner(autres, await moiPour($, sid, mien, complet, debut, true), debut, mien.vus))
     }
-    const bloc = await borner($, BUDGET_MS, preparer()).catch((err) => {
+    const bloc = await borner($, 'bloc', BUDGET_MS, preparer()).catch((err) => {
       noter($, 'bloc', err)
       return null
     })
     // Les lignes ne comptent comme vues que si le bloc part vraiment.
-    const ecriture = modifierMien($, sid, (f) => (bloc === null ? presence(f) : marquerVus(presence(f), bloc.cles)))
-    await borner($, BUDGET_MS - ((await $.clock.now()) - debut), ecriture).catch((err) => noter($, 'présence', err))
+    const deposerPresence = async () => {
+      const poser = presence(await propreSujet)
+      await modifierMien($, sid, (f) => (bloc === null ? poser(f) : marquerVus(poser(f), bloc.cles)))
+    }
+    await borner($, 'présence', BUDGET_MS - ((await $.clock.now()) - debut), deposerPresence()).catch((err) => noter($, 'présence', err))
     // Mesures du banc : attente ajoutée et taille du bloc.
     noter($, 'mesure', `attente=${(await $.clock.now()) - debut}ms bloc=${bloc?.texte.length ?? 0}c lignes=${bloc?.cles.length ?? 0}`)
     return bloc?.texte ?? null
@@ -196,10 +215,11 @@ export async function carrefourSousAgent($: Dollar, e: { prompt: string; descrip
     const now = await $.clock.now()
     const sid = await $.session.id()
     const preparer = async () => {
-      const [mien, autres] = await Promise.all([lireMien($, sid), lireAutres($, sid, now - JOURS_14)])
+      // Sa propre session illisible n'ôte que des dépôts à comparer : le bloc part quand même.
+      const [mien, autres] = await Promise.all([lireMien($, sid).catch(() => vide(sid)), lireAutres($, sid, now - JOURS_14)])
       return composerBloc(selectionner(autres, await moiPour($, sid, mien, `${e.description}\n${e.prompt}`, now, false), now, e.fork ? mien.vus : []))
     }
-    return (await borner($, BUDGET_MS, preparer()))?.texte ?? null
+    return (await borner($, 'sous-agent', BUDGET_MS, preparer()))?.texte ?? null
   } catch (err) {
     noter($, 'sous-agent', err)
     return null
@@ -208,7 +228,7 @@ export async function carrefourSousAgent($: Dollar, e: { prompt: string; descrip
 
 export async function presenceSousAgent($: Dollar, agent: string, e: { description: string; prompt: string; subagentType: string }): Promise<void> {
   await ecrire($, 'présence du sous-agent', async (sid, now) => {
-    const sujet = e.description.trim() !== '' ? e.description : e.prompt
+    const sujet = await masquer($, e.description.trim() === '' ? e.prompt : e.subagentType.startsWith('equipe-ia:') ? demandeSeule(e.description) : e.description)
     await modifierMien($, sid, (f) => deposer(f, propre({ id: idPresence(agent), type: 'presence', t: now, agent, employe: nomSousAgent(e.subagentType), projet: proc.projet, depot: proc.depot ?? undefined, sujet }), now))
   })
 }
@@ -229,11 +249,11 @@ export async function alerteCollision($: Dollar, chemin: string, agent: string |
       const collision = chercherCollision(await lireAutres($, sid, now - MIN_30), sid, reel, now)
       return collision === null ? null : { reel, collision }
     }
-    const trouve = await borner($, BUDGET_COLLISION_MS, chercher())
+    const trouve = await borner($, 'collision', BUDGET_COLLISION_MS, chercher())
     if (trouve === null) return null
-    const cle = `${sid}|${agent ?? ''}|${trouve.reel}`
+    const cle = `${sid}|${agent ?? ''}|${trouve.reel}|${trouve.collision.session}`
     const a = alertes.get(cle)
-    if (a?.attend === true && now - a.vuA >= MEME_REPONSE_MS) {
+    if (a?.attend === true && now - a.vuA >= MEME_REPONSE_MS && now - a.vuA < MIN_30) {
       alertes.set(cle, { attend: false, vuA: now })
       return null
     }
@@ -262,15 +282,16 @@ export async function traceFichier($: Dollar, chemin: string, agent: string | un
 
 // Rendu : fin de tour, PR créée ou réponse d'un employé appelé. Sans lien, `cle` dit lequel il remplace ; un même lien ne fait qu'une trace.
 export async function traceRendu($: Dollar, r: { cle: string; employe: string | null; sujet: string | null; lien: string | null; agent?: string }): Promise<void> {
-  await ecrire($, 'rendu', (sid, now) =>
-    modifierMien($, sid, (f) => {
+  await ecrire($, 'rendu', async (sid, now) => {
+    const annonce = r.sujet === null ? null : await masquer($, r.sujet)
+    await modifierMien($, sid, (f) => {
       const auteur = presenceDe(f, r.agent)
-      const sujet = r.sujet ?? auteur?.sujet
+      const sujet = annonce ?? auteur?.sujet
       if (sujet === undefined) return f
       const nom = r.agent === undefined ? nomTitulaire(r.employe) : (auteur?.employe ?? 'Sous-agent')
       return deposer(f, propre({ id: `rendu:${r.lien ?? r.cle}`, type: 'rendu', t: now, employe: nom, projet: proc.projet, depot: proc.depot ?? undefined, sujet, ...(r.lien === null ? {} : { lien: r.lien }) }), now)
-    }),
-  )
+    })
+  })
 }
 
 export async function fermerSession($: Dollar, sid: string): Promise<void> {
@@ -290,7 +311,7 @@ export async function purgerTraces($: Dollar): Promise<void> {
 async function ecrire($: Dollar, ou: string, tache: (sid: string, now: number) => Promise<void>): Promise<void> {
   try {
     if (!(await carrefoursActifs($))) return
-    await borner($, BUDGET_COLLISION_MS, tache(await $.session.id(), await $.clock.now()))
+    await borner($, ou, BUDGET_COLLISION_MS, tache(await $.session.id(), await $.clock.now()))
   } catch (err) {
     noter($, ou, err)
   }

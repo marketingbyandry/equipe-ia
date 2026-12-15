@@ -37,6 +37,10 @@ export type Moteur = {
   // Fait attendre la lecture d'un dossier.
   lenteur?: (chemin: string) => Promise<void>
   session: string
+  // Nombre de lectures du fichier de traces de s1 qui échouent.
+  lecturesRatees: number
+  // Ce que `$.session.redact` rend.
+  masquer: (texte: string) => string
   // Dates de modification des fichiers (défaut : le numéro de version) et liens symboliques suivis par `resolve`.
   dates: Map<string, number>
   liens: Map<string, string>
@@ -58,12 +62,17 @@ export type Moteur = {
 
 // Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
 export function brancher(on: any): Moteur {
-  const m: Moteur = { disque: {}, store: new Map(), env: {}, statuts: [], toasts: [], logs: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], listes: 0, outilsDeclares: [], types: new Map(), outilsListe: [], invalidations: [], session: 's1', dates: new Map(), liens: new Map(), horloge: mock.clock(on) }
+  const m: Moteur = { disque: {}, store: new Map(), env: {}, statuts: [], toasts: [], logs: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], listes: 0, outilsDeclares: [], types: new Map(), outilsListe: [], invalidations: [], session: 's1', lecturesRatees: 0, masquer: (t) => t, dates: new Map(), liens: new Map(), horloge: mock.clock(on) }
   for (const e of EMPLOYES) m.disque[note(e.nom)] = fiche(e)
   // Boîte réelle du Marketeur (HubSpot CRM, comme dans le coffre) : son e-mailing HubSpot est dans sa boîte, hors de celle des autres (garde hors boîte de la PR #20).
   m.disque[note('Marketeur')] = m.disque[note('Marketeur')]!.replace('outils: [outil-marketeur]', 'outils: [outil-marketeur, "HubSpot CRM"]')
   on('fs.exists', (_: any, e: any) => ({ value: e.path in m.disque }))
+  on('session.redact', (_: any, e: any) => ({ value: m.masquer(e.text) }))
   on('fs.read', (_: any, e: any) => {
+    if (m.lecturesRatees > 0 && e.path.endsWith('/s1.json')) {
+      m.lecturesRatees--
+      throw new Error('EIO')
+    }
     if (e.path in m.disque) return { value: m.disque[e.path] }
     throw new Error('ENOENT ' + e.path)
   })
