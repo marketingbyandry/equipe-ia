@@ -709,6 +709,34 @@ test('sans titulaire, rien n’est contrôlé pour l’Explore : il publie penda
   expect((await $.tool.call({ ...POST, agentId: 'ag1' })).deny).toContain('Publication')
 })
 
+// Publier, envoyer, dépenser : l'Explore suit le titulaire, pendant l'appel comme hors appel ; l'appelé attend toujours l'accord.
+for (const { qui, message, explorateur } of [
+  { qui: 'sans titulaire', message: 'go', explorateur: ['libre', 'libre', 'libre'] },
+  { qui: 'titulaire autonome (builder)', message: '@builder travaille', explorateur: ['libre', 'libre', 'libre'] },
+  { qui: 'titulaire en demande-d-abord (cm)', message: '@cm travaille', explorateur: ['Publication à valider', 'Envoi à valider', 'libre'] },
+])
+  test(`publier, envoyer, dépenser pendant un appel, ${qui} : l’Explore comme hors appel, l’appelé attend l’accord`, async ($, on) => {
+    const m = brancher(on)
+    m.agents.push(explore())
+    m.surSpawn = () => new Promise<string>(() => undefined)
+    await demarrer($)
+    await dire($, message)
+    const verdicts = async (agentId: string) => {
+      const refus = [
+        (await $.tool.call({ ...POST, agentId })).deny,
+        (await $.tool.call({ tool: 'mcp__claude_ai_Gmail__send_message', agentId })).deny,
+        (await $.tool.call({ tool: 'mcp__artlist__generate_video', agentId })).deny,
+      ]
+      return refus.map((r) => r?.split(' :')[0] ?? 'libre')
+    }
+    expect(await verdicts('ag-explore')).toEqual(explorateur)
+    const appel = demanderA($, { employe: 'createur', demande: 'vidéo' })
+    await m.horloge.advance(5001)
+    await appel
+    expect(await verdicts('ag-explore')).toEqual(explorateur)
+    expect(await verdicts('ag1')).toEqual(['Publication à valider', 'Envoi à valider', 'Dépense de crédits à valider'])
+  })
+
 // Sondes P1, P2, P4 et P6 de la relecture du 12/12 : la garde dans les trois états de l'appel (en cours, fini, expiré).
 const ecrire = ($: any, agentId: string) => $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId })
 
