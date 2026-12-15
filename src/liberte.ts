@@ -10,7 +10,7 @@ export const REFUS_PUBLICATION = 'Publication à valider : clique « Autoriser u
 
 // Dans le sous-agent d'un employé appelé : le message nomme le cas exact et dit comment autoriser (le bouton du panneau n'y est pas toujours visible, « ok publie » marche toujours).
 export const REFUS_PUBLICATION_SOUS_AGENT = 'Publication à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
-export const REFUS_DEPENSE_SOUS_AGENT = 'Dépense de crédits (ElevenLabs/Arcads) à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
+export const REFUS_DEPENSE_SOUS_AGENT = 'Dépense de crédits à valider : écris « ok publie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
 
 const PUBLICATION = ['mcp__buffer__create_post', 'mcp__buffer__edit_post', 'mcp__claude_ai_HubSpot__manage_social_posts', 'mcp__claude_ai_Arcads__arcads_prepare_tiktok_post']
 const PUBLICATION_PREFIXES = ['mcp__plugin_small-business_tiktok__', 'mcp__claude_ai_Arcads__arcads_publish_']
@@ -65,9 +65,19 @@ const estAuth = (outil: string): boolean => /__(authenticate|complete_authentica
 export const estPublication = (outil: string): boolean => !estAuth(outil) && parNom(outil, PUBLICATION, PUBLICATION_PREFIXES)
 
 // Serveurs payants : dans un sous-agent appelé, tout outil qui n'est pas en lecture (nom contenant get_, list_, search, view_, probe, show_ ou read_) demande l'accord d'Antoine comme une publication.
-const DEPENSE_SERVEURS = ['mcp__claude_ai_ElevenLabs__', 'mcp__claude_ai_Arcads__', 'mcp__claude_ai_Raylight__']
+// Artlist et Raylight existent deux fois : connecteur claude.ai et serveur local. La casse compte.
+const DEPENSE_SERVEURS = ['mcp__claude_ai_ElevenLabs__', 'mcp__claude_ai_Arcads__', 'mcp__claude_ai_Raylight__', 'mcp__raylight__', 'mcp__claude_ai_artlist__', 'mcp__artlist__']
 const LECTURE = /get_|list_|search|view_|probe|show_|read_/
-export const estDepense = (outil: string): boolean => !estAuth(outil) && DEPENSE_SERVEURS.some((p) => outil.startsWith(p) && !LECTURE.test(outil.slice(p.length)))
+// Vrais noms qui trompent LECTURE, d'après leurs descriptions (relevé du 15/12). Lectures sans le mot : contrôles gratuits de Raylight, jamais `render_` en bloc (`render_draft` d'Artlist facture).
+const LECTURE_PAR_NOM = ['render_stills', 'render_filmstrip', 'render_waveform', 'check_sync', 'explain_pose', 'measure_screen', 'agents_get', 'agents_list']
+// Dépenses malgré le mot : consultations facturées d'Arcads, puis `show_your_app` (coût non prouvé, retenu par prudence) et une écriture d'ElevenLabs (`review_`).
+const DEPENSE_PAR_NOM = ['arcads_search_creators', 'arcads_search_social_posts', 'arcads_show_social_posts', 'arcads_get_creator_stats', 'arcads_get_social_post_comments', 'arcads_show_your_app', 'agents_review_merge_proposal']
+export const estDepense = (outil: string): boolean => {
+  const serveur = DEPENSE_SERVEURS.find((p) => outil.startsWith(p))
+  if (serveur === undefined || estAuth(outil)) return false
+  const nom = outil.slice(serveur.length)
+  return DEPENSE_PAR_NOM.includes(nom) || !(LECTURE.test(nom) || LECTURE_PAR_NOM.includes(nom))
+}
 
 export const REFUS_ENVOI = 'Envoi à valider : clique « Autoriser un envoi » dans /equipe ou réponds en commençant par « ok envoie »'
 export const REFUS_ENVOI_SOUS_AGENT = 'Envoi à valider : écris « ok envoie » dans le chat pour autoriser cet appel (un seul appel autorisé)'
