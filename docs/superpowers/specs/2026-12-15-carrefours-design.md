@@ -45,6 +45,21 @@ Toutes sauf le relais sont automatiques et sans appel de modèle.
 - 50 traces par session au plus ; fichiers de plus de 14 jours effacés.
 - Hors d'Obsidian et d'iCloud : trop d'écritures, risque de conflits.
 
+## Qui donne quoi à qui
+
+Ajouté le 16/12/2026, accord d'Antoine. Chaque fiche porte deux lignes, « Donne » et « Attend », à la fin de sa section Fiche. Le réveil les transmet déjà : aucun code à changer pour que l'employé les lise.
+
+```
+Donne : des textes finis → Créateur, Builder, Community manager, Relecteur.
+Attend (utile, jamais bloquant : sans cela, avancer et le dire) : des faits sourcés et datés ← Veilleur ; …
+```
+
+- Forme : `<objet> → <employés>` et `<objet> ← <employé>`, éléments séparés par ` ; `. Noms d'employés du registre, plus `tous` et `Antoine`.
+- Chaque lien est écrit des deux côtés, dans les mêmes mots. Les paires sans échange réel n'ont pas de lien.
+- **Lot 2** : un « rendu » d'un employé est signalé, dans le même projet, aux employés que sa ligne « Donne » nomme. Ce lien passe après « même fichier » et compte dans les 6 lignes du bloc.
+- **Lot 3** : pour le passé, les rendus des employés nommés dans « Attend » passent devant les autres.
+- Une entrée absente ne bloque jamais, et un lien n'est ni une consigne ni un accord. Fiche sans ces lignes, ou nom inconnu : ignorés, le bloc marche comme avant.
+
 ## Ce que chacun reçoit
 
 Un bloc « Carrefour », joint au message (`prompt.submit`, champ `context`) ou à la consigne d'un sous-agent (`agent.spawn`, réécriture de `prompt`) :
