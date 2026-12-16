@@ -30,11 +30,24 @@ export type Moteur = {
   versions: Map<string, number>
   // Appelé juste avant chaque écriture : simule un autre écrivain qui passe entre la lecture et l'écriture.
   avant?: (cible: string) => void
+  // Écritures lentes (ms d'horloge simulée) : une fin d'appel reste en route pendant que l'horloge avance.
+  ecritureLente?: number
   // Le moteur refuse les appels d'outil (hors le mod) : une délégation refusée ne doit rien journaliser.
   refus?: boolean
   // Sous-agents lancés par le mod ; `surSpawn` joue leur vie (appels d'outils, réponse finale) une fois l'id rendu.
   spawns: any[]
-  surSpawn?: (id: string, spawn: any) => Promise<string | void> | string | void
+  surSpawn?: (id: string, spawn: any) => Promise<Vie | void> | Vie | void
+  // Fin d'un sous-agent : le moteur ne lève pas agent.report, ou le lève après turn.complete.
+  sansRapport?: boolean
+  rapportApres?: boolean
+  // Réponses des hooks à agent.report, et rapports que le moteur livre lui-même (non consommés).
+  rapports?: any[]
+  livraisonsMoteur?: string[]
+  // Remise du mod refusée : message (`$.prompt.submit` d'un plugin), note (`$.session.append`).
+  messageRefuse?: boolean
+  noteRefusee?: boolean
+  // Notes ajoutées par le mod (`$.session.append`).
+  notes?: any[]
   agents: any[]
   agentsEnPanne?: boolean
   // Lectures de la liste des agents (`agent.list`).
@@ -64,7 +77,8 @@ export function brancher(on: any): Moteur {
     if (!(e.path in m.disque)) throw new Error('ENOENT ' + e.path)
     return { value: { kind: 'file', size: m.disque[e.path]!.length, mtimeMs: 0, isLink: false, version: version(e.path) } }
   })
-  on('fs.write', (_: any, e: any) => {
+  on('fs.write', async (_: any, e: any) => {
+    if (m.ecritureLente) await m.horloge.sleep(m.ecritureLente)
     m.avant?.(e.path)
     if ([...m.echecs].some((x) => e.path.includes(x))) throw new Error('EACCES')
     if (e.ifVersion !== undefined && version(e.path) !== e.ifVersion) return { value: { isSet: false, version: version(e.path) } }
@@ -120,6 +134,7 @@ export function brancher(on: any): Moteur {
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('prompt.submit', (_: any, e: any) => {
     m.prompts.push(e)
+    if (m.messageRefuse && e.origin?.kind === 'plugin') return { drop: 'refusé' }
     return { text: e.text, context: e.context }
   })
   on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'shared' }] }))
@@ -147,11 +162,15 @@ export function brancher(on: any): Moteur {
     m.spawns.push(e)
     const id = 'ag' + m.spawns.length
     m.agents.push({ id, description: e.description, type: e.subagent_type, status: 'running', spawnedBy: 'equipe-ia', kind: 'local_agent' })
-    setTimeout(async () => {
-      const answer = (await m.surSpawn?.(id, e)) ?? ''
-      await testDollar.turn.complete({ answer, durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', agentId: id })
-    }, 0)
+    setTimeout(async () => finirSousAgent(m, id, e.subagent_type, (await m.surSpawn?.(id, e)) ?? ''), 0)
     return { model: 'sonnet', agentId: id }
+  })
+  on('agent.report', (_: any, e: any) => ({ text: e.text, review: 'off' }))
+  on('session.info', () => ({ value: { transcriptPath: '/t/s1.jsonl' } }))
+  on('session.append', (_: any, e: any, next: any) => {
+    if (m.noteRefusee) return { deny: 'refusé' }
+    ;(m.notes ??= []).push(e)
+    return next(e)
   })
   on('tool.offer', () => ({ isOffered: true }))
   on('agent.offer', () => ({ isOffered: true }))
@@ -166,6 +185,31 @@ export function brancher(on: any): Moteur {
 }
 
 let testDollar: any
+
+// Vie d'un sous-agent : son texte final, ou la fin d'un run interrompu (`aborted`) ou en échec (`error`).
+export type Vie = string | { answer: string; reason: 'answer' | 'aborted' | 'error' }
+// Note du moteur 2.1.348 quand l'agent devait un hand-back et n'en a pas fait (texte relevé dans le binaire).
+export const NOTE_SANS_HANDBACK = 'The subagent ended without delivering a report through SubagentHandback, so no report was delivered.'
+export const PROVIDER = { plugin: 'equipe-ia', tier: 'user' } as const
+const STATUTS = { answer: 'completed', aborted: 'stopped', error: 'failed' } as const
+
+// Fin d'un sous-agent comme le moteur la mène : agent.report (message du hand-back ; sinon la note, ou ce qui était écrit pour un échec ou un arrêt), puis turn.complete.
+// Un rapport non consommé n'est livré par le moteur que s'il vient d'un hand-back : en texte simple, le journal dit « already-notified ».
+export async function finirSousAgent(m: Moteur, id: string, type: string, vie: Vie): Promise<void> {
+  const { answer, reason } = typeof vie === 'string' ? { answer: vie, reason: 'answer' as const } : vie
+  const handback: string | undefined = m.appels.find((a) => a.tool === 'SubagentHandback' && a.agentId === id)?.message
+  const status = STATUTS[reason]
+  const rapport = async () => {
+    if (m.sansRapport) return
+    const r = await testDollar.agent.report({ agentId: id, subagentType: type, provider: PROVIDER, status, text: handback ?? (status === 'completed' ? NOTE_SANS_HANDBACK : answer) })
+    ;(m.rapports ??= []).push(r)
+    if (r.consumed === undefined && handback !== undefined) (m.livraisonsMoteur ??= []).push(r.text)
+  }
+  if (!m.rapportApres) await rapport()
+  await testDollar.turn.complete({ answer: handback ?? answer, durationMs: 1, isAborted: reason === 'aborted', turnId: 't', reason, agentId: id })
+  if (m.rapportApres) await rapport()
+}
+
 export const demarrer = ($: any) => ((testDollar = $), $.session.start({ cwd: '/p/equipe-ia', surface: 'terminal', isInteractive: true }))
 export const dire = ($: any, text: string) => $.prompt.submit({ text, origin, wait: false })
 export const fin = ($: any) => $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })

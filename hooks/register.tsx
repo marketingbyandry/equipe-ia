@@ -12,7 +12,7 @@ import { lireFiche } from '../src/vault'
 import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
 import { PANNEAU, boiteDe, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, identifierSousAgent, releverAgents, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
-import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, rendreAppel } from './commande'
+import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, lignesEnCours, rendreAppel } from './commande'
 import { enregistrerPanneau } from './panneau'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -305,7 +305,7 @@ export const register: Register = (on, options) => {
     await releverAgents($, `turn.complete ${e.agentId ?? 'principal'}`).catch((err) => log($, 'relevé', err))
     // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte ; celui d'un employé appelé rend son travail à demander_a.
     if (e.agentId !== undefined) {
-      if (proc.appeles.size > 0) await rendreAppel($, e.agentId, e.answer).catch((err) => log($, 'turn.complete/appel', err))
+      if (proc.appeles.size > 0) await rendreAppel($, e.agentId, e.answer, e.reason).catch((err) => log($, 'turn.complete/appel', err))
     } else {
       try {
         const fait = (await read($, titulaire)) !== null ? extraireFait(e.answer) : null
@@ -313,12 +313,12 @@ export const register: Register = (on, options) => {
       } catch (err) {
         log($, 'turn.complete', err)
       }
-      // Fin (ou interruption) du tour : l'accord d'Antoine ne vaut que pour ce tour, plus rien n'est attendu d'un employé appelé, les lignes « en cours » partent.
+      // Fin (ou interruption) du tour : l'accord d'Antoine ne vaut que pour ce tour ; restent seules les lignes « en cours » des appels qui courent encore.
       try {
         await perimerAccords($)
         if (e.isAborted) await interrompreAppels($)
         purgerAttentes()
-        await update($, enCours, () => [])
+        await update($, enCours, () => lignesEnCours())
         await rafraichir($)
       } catch (err) {
         log($, 'turn.complete/purge', err)
