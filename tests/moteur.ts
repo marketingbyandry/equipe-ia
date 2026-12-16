@@ -49,10 +49,12 @@ export type Moteur = {
   // Sous-agents lancés par le mod ; `surSpawn` joue leur vie (appels d'outils, réponse finale) une fois l'id rendu.
   spawns: any[]
   surSpawn?: (id: string, spawn: any) => Promise<Vie | void> | Vie | void
-  // Fin d'un sous-agent : le moteur ne lève pas agent.report, ou le lève après turn.complete.
+  // Fin d'un run de sous-agent : le moteur ne lève pas agent.report (non vérifié : le run tenu par un travail en arrière-plan, index.d.ts:919), ou le lève après turn.complete (voir finirSousAgent).
   sansRapport?: boolean
   rapportApres?: boolean
-  // Réponses des hooks à agent.report, et rapports que le moteur livre lui-même (non consommés).
+  // Avertissement de la revue d'auto mode sur les rapports (index.d.ts:509).
+  avertissement?: string
+  // Réponses des hooks à agent.report, et rapports non consommés, que le moteur livrerait (voir finirSousAgent).
   rapports?: any[]
   livraisonsMoteur?: string[]
   // Remise du mod refusée : message (`$.prompt.submit` d'un plugin), note (`$.session.append`).
@@ -200,7 +202,7 @@ export function brancher(on: any): Moteur {
     setTimeout(async () => finirSousAgent(m, id, e.subagent_type, (await m.surSpawn?.(id, e)) ?? ''), 0)
     return { model: 'sonnet', agentId: id }
   })
-  on('agent.report', (_: any, e: any) => ({ text: e.text, review: 'off' }))
+  on('agent.report', (_: any, e: any) => ({ text: e.text, review: m.avertissement ? 'flagged' : 'off', ...(m.avertissement ? { warning: m.avertissement } : {}) }))
   on('session.info', () => ({ value: { transcriptPath: '/t/s1.jsonl' } }))
   on('session.append', (_: any, e: any, next: any) => {
     if (m.noteRefusee) return { deny: 'refusé' }
@@ -215,6 +217,7 @@ export function brancher(on: any): Moteur {
     return { value: undefined }
   })
   on('turn.complete', () => ({ text: '' }))
+  on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
   on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
   return m
 }
@@ -223,26 +226,33 @@ let testDollar: any
 
 // Vie d'un sous-agent : son texte final, ou la fin d'un run interrompu (`aborted`) ou en échec (`error`).
 export type Vie = string | { answer: string; reason: 'answer' | 'aborted' | 'error' }
-// Note du moteur 2.1.348 quand l'agent devait un hand-back et n'en a pas fait (texte relevé dans le binaire).
-export const NOTE_SANS_HANDBACK = 'The subagent ended without delivering a report through SubagentHandback, so no report was delivered.'
 export const PROVIDER = { plugin: 'equipe-ia', tier: 'user' } as const
 const STATUTS = { answer: 'completed', aborted: 'stopped', error: 'failed' } as const
 
-// Fin d'un sous-agent comme le moteur la mène : agent.report (message du hand-back ; sinon la note, ou ce qui était écrit pour un échec ou un arrêt), puis turn.complete.
-// Un rapport non consommé n'est livré par le moteur que s'il vient d'un hand-back : en texte simple, le journal dit « already-notified ».
+// Fin d'un run de sous-agent comme le moteur la mène. Essai du 16/12 : ~/.claude/essais/pr19/2026-12-16_170929/debug.log (moteur 2.1.348, mod 0.7.0). Sources :
+// - texte du rapport : le message du hand-back, sinon le texte final, SubagentHandback n'étant pas offert à un appelé (index.d.ts:6364-6365 et 482-486) ;
+// - ordre : agent.report puis turn.complete pour un hand-back (index.d.ts:21903 : la réponse du tour est le rapport revu). Non vérifié en texte simple :
+//   dans l'essai du 16/12 (lignes 1671-1675), le turn.complete du Créateur part dès agent_completion, avant enqueueAgentNotification ; `rapportApres` joue cet ordre ;
+// - livraison : un rapport non consommé est livré (index.d.ts:6146-6150), noté dans `livraisonsMoteur` ; le vrai moteur a pourtant sauté celui du Créateur
+//   (même essai, ligne 1672 : « skipped … reason=already-notified ») : laisser un rapport au moteur peut le perdre.
 export async function finirSousAgent(m: Moteur, id: string, type: string, vie: Vie): Promise<void> {
   const { answer, reason } = typeof vie === 'string' ? { answer: vie, reason: 'answer' as const } : vie
   const handback: string | undefined = m.appels.find((a) => a.tool === 'SubagentHandback' && a.agentId === id)?.message
-  const status = STATUTS[reason]
   const rapport = async () => {
     if (m.sansRapport) return
-    const r = await testDollar.agent.report({ agentId: id, subagentType: type, provider: PROVIDER, status, text: handback ?? (status === 'completed' ? NOTE_SANS_HANDBACK : answer) })
+    const r = await testDollar.agent.report({ agentId: id, subagentType: type, provider: PROVIDER, status: STATUTS[reason], text: handback ?? answer })
     ;(m.rapports ??= []).push(r)
-    if (r.consumed === undefined && handback !== undefined) (m.livraisonsMoteur ??= []).push(r.text)
+    if (r.consumed === undefined) (m.livraisonsMoteur ??= []).push(r.text)
   }
   if (!m.rapportApres) await rapport()
   await testDollar.turn.complete({ answer: handback ?? answer, durationMs: 1, isAborted: reason === 'aborted', turnId: 't', reason, agentId: id })
   if (m.rapportApres) await rapport()
+}
+
+// Nouveau run d'un sous-agent fini, réveillé par un message (la fin d'un travail en arrière-plan) : son turn.start, puis sa fin (index.d.ts:22014 et 22027).
+export async function reveillerSousAgent(m: Moteur, id: string, type: string, vie: Vie): Promise<void> {
+  await testDollar.turn.start({ text: 'Travail en arrière-plan terminé.', turnId: 't2', agentId: id })
+  await finirSousAgent(m, id, type, vie)
 }
 
 export const demarrer = ($: any) => ((testDollar = $), $.session.start({ cwd: '/p/equipe-ia', surface: 'terminal', isInteractive: true }))

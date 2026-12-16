@@ -42,12 +42,19 @@ export const SPEC_OUTIL = {
 // Appels en cours : sous-agent -> de quoi finir le suivi (journal, ligne « en cours », plafond, remise).
 type Suivi = { cle: string; demandeur: string; courte: string; ligne: string; description: string; minuteur: { cancel: () => void }; detache: boolean }
 const suivis = new Map<string, Suivi>()
-// Appelés qui ont rendu par SubagentHandback, là où l'outil reste offert : leur rapport porte le rendu, que le moteur livre lui-même.
+// Appels remis sans arrêt du mod : un nouveau run de l'appelé (travail en arrière-plan fini, relance) les reprend.
+const clos = new Map<string, Suivi>()
+// Appels lancés pendant le tour principal en cours : Échap n'arrête qu'eux, les autres s'arrêtent par /tasks.
+const duTour = new Set<string>()
+// Appelés qui ont rendu par SubagentHandback, là où l'outil reste offert : leur rapport porte le rendu.
 const handbacks = new Set<string>()
-// Rapport d'un appelé en cours (texte, avertissement de la revue d'auto mode) : turn.complete le reprend.
-const rapports = new Map<string, { texte: string; avertissement?: string }>()
-// Appelés dont la remise a échoué : leur rapport n'est pas consommé, le moteur le livre lui-même.
-const remisesRatees = new Set<string>()
+// Rapport d'un appelé pris avant sa remise (texte, avertissement de la revue d'auto mode) : la fin de l'appel le remet.
+const rapports = new Map<string, { texte: string; avertissement?: string; handback: boolean }>()
+// Remise faite sans rapport pris : son issue (remise faite ou ratée), attendue par le rapport du même run s'il vient après.
+const remises = new Map<string, Promise<boolean>>()
+const CONSOMME = { consumed: 'equipe-ia : rendu remis par le mod' } as const
+
+const plafond = ($: Dollar, agentId: string) => $.clock.after(PLAFOND_MS, () => void finirAppel($, agentId, { statut: 'stopped', texte: '', cause: 'plafond' }))
 
 // Type d'agent `equipe-ia:<cle>` (`<cle>-<plancher>` quand l'appelant est plus strict) : section de réveil lue maintenant, outils MCP listés maintenant (un serveur connecté depuis le démarrage y entre) ; rend son nom complet.
 // `plancher` : liberté de l'appelant, que l'appelé ne dépasse pas (la même règle que la garde de tool.call).
@@ -77,15 +84,26 @@ export async function enregistrerEquipe($: Dollar): Promise<void> {
 
 export const estSuivi = (agentId: string): boolean => suivis.has(agentId)
 
-// Fin d'un appel, une seule fois : la première venue de agent.report, turn.complete, du plafond ou d'une interruption d'Antoine.
+// Fin d'un appel, une seule fois : la première venue de turn.complete, du plafond, d'une interruption d'Antoine ou du hand-back que demander_a attend.
 // Arrêt par le mod (`cause`) : l'agent reste marqué appelé, tout lui est refusé, on tente de l'arrêter. La fin va à demander_a s'il l'attend encore,
-// sinon dans le fil, remise par le mod ou, pour un hand-back (`parMoteur`), livrée par le moteur lui-même.
-export async function finirAppel($: Dollar, agentId: string, fin: Fin, parMoteur = false): Promise<void> {
+// sinon le mod la remet dans le fil : il est son seul livreur.
+export async function finirAppel($: Dollar, agentId: string, fin: Fin): Promise<void> {
   const s = suivis.get(agentId)
   if (s === undefined) return
   suivis.delete(agentId)
   s.minuteur.cancel()
   proc.appeles.delete(s.description)
+  if (fin.cause === undefined) clos.set(agentId, s)
+  // Rapport déjà pris : il porte le rendu d'un hand-back, ou le texte d'une fin sans turn.complete (plafond, arrêt), sous l'avertissement de la revue.
+  const rapport = rapports.get(agentId)
+  rapports.delete(agentId)
+  if (rapport !== undefined) {
+    const texte = rapport.handback || fin.texte === '' ? rapport.texte : fin.texte
+    fin = { ...fin, texte: rapport.avertissement ? `${rapport.avertissement}\n\n${texte}` : texte }
+  }
+  // Sans rapport pris, celui de ce run peut encore venir (après turn.complete, ou celui d'un arrêt) : il attendra l'issue de cette remise.
+  let remis: (ok: boolean) => void = () => undefined
+  if (rapport === undefined) remises.set(agentId, new Promise((ok) => (remis = ok)))
   try {
     if (fin.cause !== undefined) {
       proc.expires.add(agentId)
@@ -103,8 +121,8 @@ export async function finirAppel($: Dollar, agentId: string, fin: Fin, parMoteur
     const attente = proc.attentes.get(agentId)
     if (attente) attente(fin)
     else if (!s.detache) proc.arrivees.set(agentId, fin)
-    else if (parMoteur) noterRemise($, agentId, fin, 'moteur')
-    else await remettre($, agentId, s, fin)
+    // Le résultat de l'outil remet la fin d'un appel attaché ; celle d'un appel détaché, le mod la remet dans le fil.
+    remis(attente !== undefined || !s.detache || (await remettre($, agentId, s, fin)))
   }
 }
 
@@ -125,73 +143,91 @@ async function texteFin($: Dollar, agentId: string, s: Suivi, fin: Fin, enTete: 
 // Ligne de preuve pour le kit d'essai : « equipe-ia: remise <agent> <statut>[:<cause>] <canal> ».
 const noterRemise = ($: Dollar, agentId: string, fin: Fin, canal: string) => $.ui.log(`equipe-ia: remise ${agentId} ${fin.statut}${fin.cause ? `:${fin.cause}` : ''} ${canal}`, { to: 'debug' })
 
+const note = ($: Dollar, text: string) => $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } })
+
 // Remise dans le fil principal, une fois : un message d'origine plugin, que la garde de prompt.submit ne prend jamais pour Antoine.
 // Après une interruption d'Antoine, une note pour son prochain message : le mod ne relance pas le tour qu'il vient d'arrêter. La note sert aussi de repli.
-async function remettre($: Dollar, agentId: string, s: Suivi, fin: Fin): Promise<void> {
+// Rend false si les deux sont refusés : le rapport à venir est alors laissé au moteur, dernier recours.
+async function remettre($: Dollar, agentId: string, s: Suivi, fin: Fin): Promise<boolean> {
   const text = await texteFin($, agentId, s, fin, true)
   let canal = 'note'
   if (fin.cause !== 'interruption') {
     const r = await $.prompt.submit({ text, wait: false }).catch(() => ({ drop: 'rejet' }))
     canal = r.drop === undefined ? 'message' : 'repli'
   }
-  if (canal !== 'message') {
-    const r = await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }).catch(() => ({ deny: 'rejet' }))
-    if (r.deny !== undefined) {
-      canal = 'ratee'
-      remisesRatees.add(agentId)
-    }
-  }
+  if (canal !== 'message' && (await note($, text).catch(() => ({ deny: 'rejet' }))).deny !== undefined) canal = 'ratee'
   noterRemise($, agentId, fin, canal)
+  return canal !== 'ratee'
 }
 
-// turn.complete d'un sous-agent : son texte final (vide : celui de son rapport), sous l'avertissement de la revue, finit l'appel s'il est suivi ; sinon (l'id n'est pas encore connu) la fin attend.
+// turn.complete d'un sous-agent : son texte final finit l'appel s'il est suivi (un rapport déjà pris y ajoute son avertissement) ; sinon (l'id n'est pas encore connu) la fin attend.
 export async function rendreAppel($: Dollar, agentId: string, answer: string, reason: TurnCompleteReason): Promise<void> {
-  const rapport = rapports.get(agentId)
-  rapports.delete(agentId)
-  const texte = answer || (rapport?.texte ?? '')
-  const fin: Fin = { statut: reason === 'answer' ? 'completed' : reason === 'aborted' ? 'stopped' : 'failed', texte: rapport?.avertissement ? `${rapport.avertissement}\n\n${texte}` : texte }
+  const fin: Fin = { statut: reason === 'answer' ? 'completed' : reason === 'aborted' ? 'stopped' : 'failed', texte: answer }
   if (suivis.has(agentId)) await finirAppel($, agentId, fin)
   else if (proc.appeles.size > 0) proc.arrivees.set(agentId, fin)
 }
 
-// Tour principal interrompu par Antoine : les appels en cours sont arrêtés.
-export async function interrompreAppels($: Dollar): Promise<void> {
-  for (const id of [...suivis.keys()]) await finirAppel($, id, { statut: 'stopped', texte: '', cause: 'interruption' })
+// Fin du tour principal : Échap (`interrompu`) arrête les appels lancés pendant ce tour ; ceux d'un tour précédent courent encore (/tasks les arrête).
+export async function finirTour($: Dollar, interrompu: boolean): Promise<void> {
+  const ids = [...duTour]
+  duTour.clear()
+  if (interrompu) for (const id of ids) await finirAppel($, id, { statut: 'stopped', texte: '', cause: 'interruption' })
+}
+
+// Nouveau run d'un appelé (index.d.ts:22014, « the message that woke the loop ») : le rapport attendu par la remise précédente n'est plus le sien,
+// et un appel déjà remis reprend, détaché, sous un nouveau plafond : sa fin (le rendu final d'un travail en arrière-plan) sera remise à son tour.
+async function reprendre($: Dollar, agentId: string): Promise<void> {
+  remises.delete(agentId)
+  const s = clos.get(agentId)
+  if (s === undefined) return
+  clos.delete(agentId)
+  suivis.set(agentId, { ...s, detache: true, minuteur: plafond($, agentId) })
+  proc.appeles.set(s.description, { cle: s.cle, plancher: proc.planchers.get(agentId) ?? 'autonome' })
+  await update($, enCours, (l) => [...l, s.ligne])
+  await rafraichir($)
 }
 
 // Lignes « en cours » des appels encore suivis : la fin du tour principal retire seulement les autres (restes d'un rechargement du mod).
 export const lignesEnCours = (): string[] => [...suivis.values()].map((s) => s.ligne)
 
 export function enregistrerCommande(on: Parameters<Register>[0]): void {
-  // Pas de SubagentHandback pour un appelé : sa réponse finale devient son rapport, que le mod remet seul (le moteur ne livre pas celui d'un agent de $.agent.spawn).
+  // Pas de SubagentHandback pour un appelé : sa réponse finale devient son rapport (index.d.ts:6364-6365), que le mod remet seul.
   on('tool.offer', { tool: 'SubagentHandback' }, ($, e, next) => (e.subagentType?.startsWith('equipe-ia:') ? { isOffered: false } : next(e)))
 
-  // Là où le moteur ne demande pas (l'outil reste offert), un appelé peut encore rendre par SubagentHandback : le moteur livre ce rapport lui-même.
+  // Là où le moteur ne demande pas (l'outil reste offert, index.d.ts:6365), un appelé peut encore rendre par SubagentHandback : son rapport porte alors le rendu.
   on('tool.call', { tool: /^SubagentHandback$/ }, async ($, e, next) => {
     const r = await next(e)
     if (e.agentId !== undefined && proc.agents.has(e.agentId) && r.deny === undefined && r.isError !== true) handbacks.add(e.agentId)
     return r
   })
 
-  // Rapport d'un appelé : consommé seulement une fois la remise du mod faite (résultat de l'outil, message ou note), pour qu'il n'arrive pas deux fois.
-  // Laissé au moteur sinon : remise ratée ou à venir, hand-back d'un appel détaché, agent inconnu (mod rechargé pendant l'appel).
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId !== undefined && proc.agents.has(e.agentId)) await reprendre($, e.agentId)
+    return next(e)
+  })
+
+  // Rapport d'un appelé : le mod est son seul livreur, et consomme ce qu'il remet. Le moteur livre tout rapport non consommé (index.d.ts:6146-6150),
+  // mais il a sauté celui du Créateur dans l'essai réel du 16/12 (~/.claude/essais/pr19/2026-12-16_170929/debug.log:1672, « already-notified ») : lui laisser un rapport peut le perdre.
   on('agent.report', async ($, e, next) => {
     if (!proc.agents.has(e.agentId)) return next(e)
     const r = await next(e)
     const handback = handbacks.delete(e.agentId)
     const s = suivis.get(e.agentId)
     if (s !== undefined) {
-      const rapport = { texte: r.text ?? e.text, avertissement: r.warning }
-      // Sans hand-back, la fin vient avec turn.complete : le moteur refuse prompt.submit depuis agent.report, et un rapport « completed » n'y porte que sa note si l'agent devait un hand-back.
-      if (!handback) {
-        rapports.set(e.agentId, rapport)
-        return r
-      }
-      // Hand-back : son message est le rendu. Détaché, le moteur le livre ; sinon le résultat de l'outil le porte.
-      await finirAppel($, e.agentId, { statut: e.status, texte: rapport.avertissement ? `${rapport.avertissement}\n\n${rapport.texte}` : rapport.texte }, s.detache)
-      if (s.detache) return r
+      // Pris avant la remise, que la fin de l'appel fera (turn.complete, plafond, arrêt) : le moteur refuse prompt.submit depuis ce hook (non vérifié
+      // dans index.d.ts ni dans un journal ; message du moteur 2.1.350 : « submit from a later event (turn.complete) »).
+      rapports.set(e.agentId, { texte: r.text ?? e.text, avertissement: r.warning, handback })
+      // Hand-back que demander_a attend encore : le résultat de l'outil le porte tout de suite.
+      if (handback && !s.detache) await finirAppel($, e.agentId, { statut: e.status, texte: '' })
+      return CONSOMME
     }
-    return remisesRatees.delete(e.agentId) ? r : { consumed: 'equipe-ia : rendu remis par demander_a' }
+    // Rapport venu après la remise de son run : consommé une fois si elle est faite ; sinon (message et note refusés) laissé au moteur, dernier recours.
+    const remise = remises.get(e.agentId)
+    remises.delete(e.agentId)
+    if (remise === undefined || !(await remise)) return r
+    // La remise est partie avant la revue : son avertissement suit, dans une note.
+    if (r.warning) await note($, `Avertissement de la revue sur le rendu de ${employe(proc.agents.get(e.agentId)!)?.nom ?? e.agentId} : ${r.warning}`).catch(() => undefined)
+    return CONSOMME
   })
 
   on('tool.run', { tool: OUTIL }, async ($, e) => {
@@ -238,8 +274,9 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       const agent: string = id
       proc.agents.set(agent, cle)
       proc.planchers.set(agent, plancher)
-      const suivi: Suivi = { cle, demandeur: nomDemandeur, courte, ligne, description, detache: false, minuteur: $.clock.after(PLAFOND_MS, () => void finirAppel($, agent, { statut: 'stopped', texte: '', cause: 'plafond' })) }
+      const suivi: Suivi = { cle, demandeur: nomDemandeur, courte, ligne, description, detache: false, minuteur: plafond($, agent) }
       suivis.set(agent, suivi)
+      duTour.add(agent)
       const deja = proc.arrivees.get(agent)
       if (deja !== undefined) {
         proc.arrivees.delete(agent)

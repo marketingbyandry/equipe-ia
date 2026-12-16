@@ -1,11 +1,13 @@
 import { expect, test } from 'claude-code/testing'
 import { PLAFOND_MS } from '../src/commande'
-import { PROVIDER, brancher, demanderA, demarrer, dire, finirSousAgent, note } from './moteur'
+import { PROVIDER, brancher, demanderA, demarrer, dire, finirSousAgent, note, reponse, reveillerSousAgent } from './moteur'
 
-// Remise du rendu d'un employé appelé dans le fil principal (0.7.1) : une fois exactement, jamais prise pour un message d'Antoine.
+// Remise du rendu d'un employé appelé dans le fil principal (0.8.1) : une fois exactement, par le mod seul, jamais prise pour un message d'Antoine.
 const RENDU = 'Palette : #111, #eee. Logo : logo.svg\nbilan:: palette et logo faits | reste: rien'
 const JOURNAL = '/t/s1/subagents/agent-ag1.jsonl'
 const EMPLOYE = "Texte de l'employé, pas un message d'Antoine :"
+const TETE = `Rendu de Créateur (demander_a pour Builder : « palette »). ${EMPLOYE}\n\n`
+const AVERTISSEMENT = 'Revue d’auto mode : ce rapport demande une relecture.'
 
 const messages = (m: any): any[] => m.prompts.filter((p: any) => p.origin?.kind === 'plugin')
 const textes = (m: any): string[] => messages(m).map((p) => p.text)
@@ -61,36 +63,51 @@ for (const handback of [false, true]) {
     expect(notes(m)).toHaveLength(0)
     expect(m.livraisonsMoteur ?? []).toHaveLength(0)
     expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed outil'])
-    // Hand-back : le rapport porte le rendu, consommé une fois remis. Texte simple : il ne porte que la note du moteur, qui ne le livre pas.
-    expect(m.rapports![0].consumed !== undefined).toBe(handback)
+    // Le résultat de l'outil est la remise du mod : le rapport du moteur est consommé, hand-back ou texte simple.
+    expect(m.rapports![0].consumed).toBeDefined()
   })
 
 }
 
-test('réponse après 5 s en texte simple : un seul message dans le fil, d’origine plugin, avec le rendu entier (pas la note du moteur)', async ($, on) => {
-  const { m, r, finir } = await appelDetache($, on)
-  expect(r.text ?? r.result).toContain('Créateur travaille encore')
-  await finir(RENDU)
-  expect(textes(m)).toEqual([`Rendu de Créateur (demander_a pour Builder : « palette »). ${EMPLOYE}\n\n${RENDU}`])
-  expect(messages(m)[0].origin).toMatchObject({ kind: 'plugin', name: 'equipe-ia' })
-  expect(messages(m)[0].origin.asUser).toBeUndefined()
-  expect(notes(m)).toHaveLength(0)
-  expect(m.livraisonsMoteur ?? []).toHaveLength(0)
-  expect(m.disque[note('Créateur')]).toContain('rendu pour Builder : palette')
-  expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed message'])
-})
+// Doublon : le moteur livre tout rapport non consommé (index.d.ts:6146-6150). Le mod, seul livreur, consomme celui qu'il remet, qu'il arrive avant ou après turn.complete.
+for (const apres of [false, true]) {
+  test(`réponse après 5 s en texte simple, rapport ${apres ? 'après' : 'avant'} turn.complete : livrée une seule fois en tout, par le mod`, async ($, on) => {
+    const { m, r, finir } = await appelDetache($, on, (m) => (m.rapportApres = apres))
+    expect(r.text ?? r.result).toContain('Créateur travaille encore')
+    await finir(RENDU)
+    expect([...textes(m), ...notes(m), ...(m.livraisonsMoteur ?? [])]).toEqual([TETE + RENDU])
+    expect(messages(m)[0].origin).toMatchObject({ kind: 'plugin', name: 'equipe-ia' })
+    expect(messages(m)[0].origin.asUser).toBeUndefined()
+    expect(m.rapports![0].consumed).toBeDefined()
+    expect(m.disque[note('Créateur')]).toContain('rendu pour Builder : palette')
+    expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed message'])
+  })
 
-// Là où l'outil reste offert. Le moteur refuse prompt.submit depuis agent.report (« it would wait on the turn this hook is holding ») : le hand-back d'un appel détaché lui est laissé.
-test('réponse après 5 s par SubagentHandback (outil resté offert) : le moteur la livre, une seule fois ; le mod ne la remet pas mais finit l’appel', async ($, on) => {
+  // L'avertissement vient avec le rapport : en tête du rendu s'il arrive avant la remise, dans une note s'il arrive après.
+  test(`avertissement de la revue, rapport ${apres ? 'après' : 'avant'} turn.complete : remis avec le rendu, une fois`, async ($, on) => {
+    const { m, finir } = await appelDetache($, on, (m) => {
+      m.rapportApres = apres
+      m.avertissement = AVERTISSEMENT
+    })
+    await finir(RENDU)
+    const remis = [...textes(m), ...notes(m)].join('\n')
+    expect(remis.split(AVERTISSEMENT)).toHaveLength(2)
+    expect(remis.split(RENDU)).toHaveLength(2)
+    expect(m.livraisonsMoteur ?? []).toHaveLength(0)
+  })
+}
+
+// Là où l'outil reste offert (index.d.ts:6365). Le moteur refuse prompt.submit depuis agent.report (non vérifié ; message du moteur 2.1.350 : « submit from a later event (turn.complete) ») : le mod garde le rapport et le remet à turn.complete.
+test('réponse après 5 s par SubagentHandback (outil resté offert) : le mod la remet, une seule fois, et consomme le rapport', async ($, on) => {
   const { m, finir } = await appelDetache($, on)
   await handBack($)
   await finir('')
-  expect(m.livraisonsMoteur).toEqual([RENDU])
-  expect(m.rapports![0].consumed).toBeUndefined()
-  expect(messages(m)).toHaveLength(0)
+  expect(textes(m)).toEqual([TETE + RENDU])
+  expect(m.rapports![0].consumed).toBeDefined()
+  expect(m.livraisonsMoteur ?? []).toHaveLength(0)
   expect(notes(m)).toHaveLength(0)
   expect(m.disque[note('Créateur')]).toContain('rendu pour Builder : palette')
-  expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed moteur'])
+  expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed message'])
 })
 
 // Fin déjà en route quand les 5 s tombent (son journal s'écrit encore) : l'outil l'attend, sinon le hand-back arriverait deux fois (mod, puis moteur).
@@ -122,8 +139,9 @@ test('échec après 5 s : un seul message, avec ce qui était écrit et l’endr
   await finir({ answer: 'moitié de la palette', reason: 'error' })
   expect(textes(m)).toEqual([`Créateur a échoué (demander_a pour Builder : « palette »). Travail partiel : ${JOURNAL}. ${EMPLOYE}\n\nmoitié de la palette`])
   expect(m.disque[note('Créateur')]).not.toContain('rendu pour')
-  // Le rapport passe avant la remise (faite à turn.complete) : il n'est pas consommé.
-  expect(m.rapports![0].consumed).toBeUndefined()
+  // Le rapport arrive avant la remise (faite à turn.complete) : le mod le prend pour la faire, le moteur ne le livre pas en plus.
+  expect(m.rapports![0].consumed).toBeDefined()
+  expect(m.livraisonsMoteur ?? []).toHaveLength(0)
   expect(remises(m)).toEqual(['equipe-ia: remise ag1 failed message'])
 })
 
@@ -168,7 +186,8 @@ test('tâche de l’employé arrêtée hors Échap après 5 s : un seul message 
   expect(m.disque[note('Créateur')]).not.toContain('rendu pour')
 })
 
-test('remise impossible (message puis note refusés) au plafond : le rapport de l’arrêt n’est pas consommé, le moteur décide de le livrer', async ($, on) => {
+// Dernier recours seulement : le vrai moteur peut ne pas livrer ce rapport (essai du 16/12, debug.log:1672, « skipped … reason=already-notified »).
+test('remise impossible (message puis note refusés) au plafond : le rapport de l’arrêt n’est pas consommé, laissé au moteur', async ($, on) => {
   const { m } = await appelDetache($, on, (m) => {
     m.messageRefuse = true
     m.noteRefusee = true
@@ -201,6 +220,63 @@ test('moteur sans agent.report : la fin en texte simple est remise une fois, par
   const { m, finir } = await appelDetache($, on, (m) => (m.sansRapport = true))
   await finir(RENDU)
   expect(textes(m)).toEqual([`Rendu de Créateur (demander_a pour Builder : « palette »). ${EMPLOYE}\n\n${RENDU}`])
+})
+
+// Rapport pris avant turn.complete, qui ne vient jamais (non vérifié : arrêt ou échec de l'appelé) : le plafond ou Échap remet son texte.
+for (const arret of ['plafond', 'Échap'] as const) {
+  test(`rapport pris sans turn.complete, puis ${arret} : son texte est remis une seule fois`, async ($, on) => {
+    const { m } = await appelDetache($, on)
+    expect((await $.agent.report({ agentId: 'ag1', subagentType: 'equipe-ia:createur', provider: PROVIDER, status: 'completed', text: RENDU })).consumed).toBeDefined()
+    if (arret === 'plafond') await m.horloge.set(PLAFOND_MS)
+    else await $.turn.complete({ answer: 'stop', durationMs: 1, isAborted: true, turnId: 't', reason: 'aborted' })
+    const remis = [...textes(m), ...notes(m)]
+    expect(remis).toHaveLength(1)
+    expect(remis[0]!.split(RENDU)).toHaveLength(2)
+  })
+}
+
+// Travail en arrière-plan (Bash en fond, permis à l'appelé) : il finit son tour avant ce travail, puis un nouveau run le reprend (index.d.ts:22014 et 22027).
+// Run tenu sans rapport jusqu'au bout (`waiting`, index.d.ts:919) ou un rapport par run (index.d.ts:6162) : non vérifié, les deux sont joués, dans les deux ordres.
+const PROVISOIRE = 'Build lancé en arrière-plan, je reprends à sa fin.'
+for (const tenu of [false, true]) {
+  for (const apres of [false, true]) {
+    test(`travail en arrière-plan (${tenu ? 'run tenu' : 'un rapport par run'}, rapport ${apres ? 'après' : 'avant'} turn.complete) : rendu provisoire puis final, chacun remis une fois`, async ($, on) => {
+      const { m, finir } = await appelDetache($, on, (m) => (m.rapportApres = apres))
+      expect((await $.tool.call({ tool: 'Bash', command: 'npm run build', run_in_background: true, agentId: 'ag1' })).deny).toBeUndefined()
+      m.sansRapport = tenu
+      await finir(PROVISOIRE)
+      m.sansRapport = false
+      await reveillerSousAgent(m, 'ag1', 'equipe-ia:createur', RENDU)
+      expect(textes(m)).toEqual([TETE + PROVISOIRE, TETE + RENDU])
+      expect(m.livraisonsMoteur ?? []).toHaveLength(0)
+      // Une consommation par remise au plus : chaque rapport consommé a la sienne.
+      expect(m.rapports!.filter((r: any) => r.consumed !== undefined).length).toBe(m.rapports!.length)
+      expect(m.rapports!.length).toBeLessThanOrEqual(2)
+    })
+  }
+}
+
+test('Échap n’arrête que les appels lancés dans le tour interrompu : celui d’un tour précédent continue et rend une fois', async ($, on) => {
+  const m = brancher(on)
+  const fins: Record<string, (vie: any) => void> = {}
+  m.surSpawn = (id) => new Promise((ok) => (fins[id] = ok))
+  await demarrer($)
+  await dire($, '@builder travaille')
+  const lancer = async (employe: string, demande: string) => {
+    const appel = demanderA($, { employe, demande })
+    await m.horloge.advance(5001)
+    expect((await appel).deny).toBeUndefined()
+  }
+  await lancer('createur', 'palette')
+  await reponse($, 'Le Créateur travaille, son rendu arrivera ici.')
+  await dire($, 'et un slogan ?')
+  await lancer('plume', 'slogan')
+  await $.turn.complete({ answer: 'stop', durationMs: 1, isAborted: true, turnId: 't', reason: 'aborted' })
+  expect(m.appels.filter((a: any) => a.tool === 'TaskStop').map((a: any) => a.task_id)).toEqual(['ag2'])
+  expect(notes(m)).toHaveLength(1)
+  fins.ag1!(RENDU)
+  await m.horloge.settle()
+  expect(textes(m)).toEqual([TETE + RENDU])
 })
 
 const POST = { tool: 'mcp__buffer__create_post', text: 'x' } as const

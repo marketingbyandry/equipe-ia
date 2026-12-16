@@ -13,7 +13,7 @@ import { lireFiche } from '../src/vault'
 import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } from '../src/filtrage'
 import { PANNEAU, boiteDe, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, identifierSousAgent, releverAgents, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
-import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, lignesEnCours, rendreAppel } from './commande'
+import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, finirTour, lignesEnCours, rendreAppel } from './commande'
 import { alerteCollision, carrefourMessage, carrefourSousAgent, fermerSession, finSousAgent, presenceSousAgent, purgerTraces, traceFichier, traceRendu } from './carrefours'
 import { enregistrerPanneau } from './panneau'
 
@@ -343,10 +343,10 @@ export const register: Register = (on, options) => {
       // Carrefours : un rendu, si la réponse en annonce un (ligne bilan::). Les autres fins de tour n'apprennent rien aux autres sessions.
       const rendu = e.isAborted ? null : extraireFait(e.answer)
       if (rendu !== null) await traceRendu($, { cle: 'tour', employe: await read($, titulaire).catch(() => null), sujet: rendu, lien: extrairePr(rendu) ?? extrairePr(e.answer) })
-      // Fin (ou interruption) du tour : l'accord d'Antoine ne vaut que pour ce tour ; restent seules les lignes « en cours » des appels qui courent encore.
+      // Fin (ou interruption) du tour : l'accord d'Antoine ne vaut que pour ce tour, Échap arrête les appels lancés pendant ce tour ; restent seules les lignes « en cours » des appels qui courent encore.
       try {
         await perimerAccords($)
-        if (e.isAborted) await interrompreAppels($)
+        await finirTour($, e.isAborted)
         purgerAttentes()
         await update($, enCours, () => lignesEnCours())
         await rafraichir($)
