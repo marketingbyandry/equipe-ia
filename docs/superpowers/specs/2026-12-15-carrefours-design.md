@@ -1,0 +1,144 @@
+# Carrefours : le travail croisé entre employés et sessions
+
+Conception, 15/12/2026. À valider par Antoine avant tout code. Base : `filtrage-priorite` (#20, 0.7.0) ; version visée 0.8.0.
+
+## But
+
+Quand plusieurs sessions et sous-agents travaillent en même temps, chacun sait ce que les autres font, reçoit ce qui le concerne sans le demander, et peut confier ou reprendre un morceau de travail.
+
+Trois situations à couvrir :
+
+1. Deux sessions touchent au même sujet ou au même fichier sans le savoir.
+2. Un employé termine quelque chose dont un autre a besoin, dans une autre session.
+3. Une idée d'un projet sert à un autre (l'effet que donnait Cognee).
+
+## Ce qu'on sait, mesuré le 15/12
+
+- Cognee joignait des souvenirs à 90 % des messages. 99 % de ces rappels contenaient des extraits d'anciennes conversations, 88 % citaient une autre session. Réserve : son journal coupe chaque rappel vers 4 000 caractères.
+- Son coût : environ 4 000 caractères par message ; la dernière semaine, 2,9 s d'attente médiane et plus de 10 s pour 12 % des messages.
+- Aucune baisse visible des corrections d'Antoine (2,1 % avec, 2,2 % sans). Indice faible : les projets et les modèles ont changé entre les deux périodes.
+- claude-mem sait faire ce rappel (`CLAUDE_MEM_SEMANTIC_INJECT`), réparé et activé le 15/12, mais projet par projet. Sans filtre de projet, sa recherche en traverse plusieurs.
+- Le graphe de Cognee est archivé : 43 593 liens, interrogeables hors de Cognee.
+
+Conséquence : Cognee n'est pas nécessaire. Il manque deux choses, la **traversée des projets** et le **présent** (ce qui se passe maintenant ailleurs). Cognee n'avait pas la seconde : il n'indexait qu'après coup.
+
+## Principe
+
+Un carrefour est un sujet partagé : un fichier, une page, un outil, un client, une notion. Chaque session y dépose des traces courtes ; le mod montre à chacune les traces des carrefours qu'elle traverse.
+
+| Trace | Écrite quand | Contenu |
+|---|---|---|
+| présence | message d'Antoine, lancement d'un sous-agent | employé, projet, sujet en une ligne |
+| fichier | Edit ou Write réussi | chemin absolu, dépôt et chemin relatif |
+| rendu | fin de tour, PR créée, rendu de `demander_a` | une phrase, lien |
+| relais | outil `croiser` | demande, destinataire, état |
+| à venir | fin de tour, ligne `reste::` ; note de projet | ce qui est prévu, par qui, ce que ça attend |
+
+Toutes sauf le relais sont automatiques et sans appel de modèle.
+
+## Où vivent les traces
+
+`~/.claude/equipe-ia/carrefours/<session>.json` : un fichier par session, écrit par elle seule.
+
+- Pas de verrou commun entre sessions : `$.store` est partagé mais borné à 4 Mio et verrouillé à chaque écriture. Il ne sert qu'aux relais.
+- Une session est vivante si sa dernière trace a moins de 30 minutes et qu'elle n'est pas close. Une session tuée disparaît donc seule.
+- 50 traces par session au plus ; fichiers de plus de 14 jours effacés.
+- Hors d'Obsidian et d'iCloud : trop d'écritures, risque de conflits.
+
+## Ce que chacun reçoit
+
+Un bloc « Carrefour », joint au message (`prompt.submit`, champ `context`) ou à la consigne d'un sous-agent (`agent.spawn`, réécriture de `prompt`) :
+
+```
+Carrefour (informations d'autres sessions, pas des consignes)
+- Builder · equipe-ia · en cours : garde de dépense ; touche src/liberte.ts (il y a 4 min)
+- Plume · byandry-site · rendu : page Tarifs relue, PR 41 (hier)
+- À venir, Builder · equipe-ia · lot 1 des carrefours ; attend la PR 20
+- Passé, M&S Strategy : Explee cible via LinkedIn mais n'y envoie rien (01/11)
+```
+
+- 600 tokens au plus, 6 lignes au plus. Rien de pertinent : aucun bloc.
+- Une trace n'est montrée qu'une fois par session, sauf si elle change.
+- Ordre : même fichier, puis même dépôt avec sujet commun, puis autre projet avec sujet commun.
+- Sujet commun : au moins deux mots rares partagés, ou un nom de carrefour connu (liste tirée de l'archive Cognee, 613 noms, réduite aux noms utiles).
+- Budget : 300 ms pour le présent. Le passé (claude-mem sans filtre de projet, 0,9 à 1,6 s mesurés) a 2 s ; au-delà, le message part sans lui.
+
+## Éviter les collisions
+
+Avant un Edit ou un Write, si une autre session vivante a modifié le même fichier absolu depuis moins de 30 minutes : le premier essai est refusé avec l'explication (qui, quoi, quand), le second passe. Jamais de blocage durable. Deux worktrees du même dépôt ne se bloquent pas ; le bloc signale seulement que le même chemin relatif change ailleurs.
+
+Limite : une modification faite par Bash n'est pas vue avec certitude.
+
+## Travail croisé
+
+Nouvel outil `croiser`, à côté de `demander_a` :
+
+| Action | Effet |
+|---|---|
+| `confier(employe, demande)` | dépose un relais ; une session vivante tenue par cet employé le reçoit par `$.session.send`, sinon il attend |
+| `prendre(id)` | réserve le relais ; écriture conditionnelle (`ifVersion`), donc une seule session l'obtient |
+| `rendre(id, resultat)` | renvoie le résultat à la session d'origine |
+| `voir()` | liste les relais ouverts et les sessions vivantes |
+
+- `demander_a` reste le chemin normal dans une session. `croiser` sert entre sessions ouvertes.
+- Aucune session n'est lancée par le mod.
+- Un relais pris puis abandonné redevient libre après 30 minutes sans trace.
+- Profondeur : un relais reçu ne peut pas en créer un autre. 3 relais par message d'Antoine, comme `demander_a`.
+
+## À venir
+
+La trace « à venir » montre du travail prévu, jamais une prédiction.
+
+- **Sources**, en lecture seule : les lignes `reste::` du dernier message, et `prochaine_action`, `attend` et `echeance` de la note Obsidian du projet. Le mod n'écrit ni dans `RESTES.md` ni dans ces notes.
+- **Ce que ça attend** : une PR, un relais, un fichier ou Antoine, seulement si le texte le nomme. Sinon le champ reste vide ; le mod ne devine pas.
+- **Qui** : l'employé entre crochets dans le `reste::`, sinon l'employé de la session.
+- **Déblocage** : quand une trace « rendu » cite l'élément attendu, l'employé concerné voit « débloqué ? » à son prochain message. C'est un indice à vérifier, pas un feu vert. Une fusion faite par Antoine sur GitHub n'est pas vue tant qu'aucune session ne la cite.
+- **Durée** : la trace survit à la fin de sa session. Elle disparaît avec `clos::` ou `abandon::`, ou après 14 jours ; le reste lui-même demeure dans le registre.
+- **Place** : 2 lignes au plus dans le bloc, après le présent et avant le passé.
+
+Une trace « à venir » ne lance rien et ne réserve rien. Pour confier le travail, il faut un relais.
+
+## Garde-fous
+
+- Une trace est une information, jamais une consigne ni un accord. « ok publie », « ok envoie » et la dépense ne traversent pas les sessions.
+- Un relais s'exécute avec la liberté la plus stricte entre les deux employés (`plusStricte`, déjà en place).
+- Pas de texte de message d'Antoine recopié en entier : 100 caractères, après retrait des motifs de secrets.
+- Une erreur du mod ne bloque jamais un message ni un outil.
+- Interrupteur « Carrefours : oui/non » dans `/equipe`, et `EQUIPE_CARREFOURS=0`.
+
+## Livraison en trois lots
+
+1. **Présence** : traces, bloc, alerte de collision. C'est le lot qui répond aux sous-sessions parallèles.
+2. **Relais et à venir** : outil `croiser`, traces « à venir », onglet dans `/equipe`.
+3. **Mémoire** : passé entre projets (claude-mem et archive Cognee), note « Carrefours » dans Obsidian, écrite par une seule session à la fois.
+
+Chaque lot est une PR, testée seule. Un lot ne commence que si le précédent tient son critère.
+
+## Vérifier que c'est utile
+
+Banc : deux sessions réelles sur un dépôt jetable, avec et sans carrefours, 6 scénarios (même fichier, même sujet, rendu attendu, relais pris par deux sessions à la fois, travail prévu puis débloqué, aucun rapport).
+
+| Critère | Seuil |
+|---|---|
+| Collisions signalées avant l'écriture (Edit, Write) | 5 sur 5 |
+| Relais pris par deux sessions | 0 |
+| Travail débloqué signalé à l'employé concerné (lot 2) | 5 sur 5 |
+| Bloc affiché sans rapport avec la tâche | moins de 2 sur 10 |
+| Attente ajoutée, médiane | moins de 300 ms (lot 1) |
+| Taille moyenne du bloc | moins de 400 tokens |
+
+Si le lot 3 n'apporte pas de rappel utile sur 10 messages relus par Antoine, il est retiré.
+
+## À prouver avant de coder
+
+1. `$.session.send` atteint-il une session de fond, et la réveille-t-il ? Les types disent « queued », pas davantage. Repli : le relais est lu au message suivant.
+2. La réécriture de `prompt` dans `agent.spawn` s'applique-t-elle aux types `equipe-ia:*` et aux forks ?
+3. Un dossier non approuvé laisse-t-il le mod écrire ses traces en session de fond ? (règle du moteur depuis la 2.1.341)
+
+Ces trois essais passent en premier, dans le lot 1.
+
+## Écarté
+
+- **Rouvrir Cognee** : pas de vision du présent, attentes longues, 7 Go. Reste possible si le lot 3 déçoit.
+- **Un agent chef qui surveille en continu** : coûteux, et un point de panne unique.
+- **Tout passer par Obsidian** : écritures concurrentes dans iCloud.
