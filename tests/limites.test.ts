@@ -20,18 +20,19 @@ test('lecture : appel avec usage lu, synthétique et lignes illisibles ignorés'
 
 test('coût : tarifs par million, cache 5 min / 1 h / lecture', () => {
   const u = { input_tokens: 1_000_000, output_tokens: 1_000_000, cache_creation_input_tokens: 2_000_000, cache_creation: { ephemeral_1h_input_tokens: 1_000_000 }, cache_read_input_tokens: 1_000_000 }
-  // sonnet-5-5 : 2 + 10 + 1 M à 2,5 (5 min) + 1 M à 4 (1 h) + 0,10, puis x5 car > 100 000 en entrée
-  expect(r(coutAppel('claude-sonnet-5-5-20261201', u)?.cout)).toBe(r((2 + 10 + 2.5 + 4 + 0.1) * 5))
+  // sonnet-5-5 : 2 + 10 + 1 M à 2,5 (5 min) + 1 M à 4 (1 h) + 0,10 ; pas de palier long pour ce modèle
+  expect(r(coutAppel('claude-sonnet-5-5-20261201', u)?.cout)).toBe(r(2 + 10 + 2.5 + 4 + 0.1))
 })
 
-test('coût : pas de majoration à 100 000 exactement, majoration au-delà', () => {
-  expect(r(coutAppel('claude-haiku-4-5', { input_tokens: 100_000 })?.cout)).toBe(r(0.1))
-  expect(r(coutAppel('claude-haiku-4-5', { input_tokens: 100_001 })?.cout)).toBe(r(0.100001 * 5))
+test('coût : palier long de Haiku 5.5 seulement, au-delà de 100 000 exactement', () => {
+  expect(r(coutAppel('claude-haiku-5-5', { input_tokens: 100_000 })?.cout)).toBe(r(0.01))
+  expect(r(coutAppel('claude-haiku-5-5', { input_tokens: 100_001 })?.cout)).toBe(r(0.0100001 * 5))
+  expect(r(coutAppel('claude-opus-5-5', { input_tokens: 200_000 })?.cout)).toBe(r(0.8))
 })
 
 test('coût : préfixe le plus long (sonnet-5-5 et non sonnet-5), modèle inconnu signalé', () => {
-  expect(r(coutAppel('claude-sonnet-5-5', { read: 0, cache_read_input_tokens: 1_000_000 })?.cout)).toBe(r(0.1 * 5))
-  expect(r(coutAppel('claude-sonnet-5', { cache_read_input_tokens: 1_000_000 })?.cout)).toBe(r(0.2 * 5))
+  expect(r(coutAppel('claude-sonnet-5-5', { read: 0, cache_read_input_tokens: 1_000_000 })?.cout)).toBe(r(0.1))
+  expect(r(coutAppel('claude-sonnet-5', { cache_read_input_tokens: 1_000_000 })?.cout)).toBe(r(0.2))
   expect(coutAppel('modele-inventé', { input_tokens: 5 })).toBeNull()
   const e = lireLigne(appel('m', 'r', 'modele-inventé', { input_tokens: 5 }))
   expect(e?.type === 'appel' && e.appel.inconnu).toBe(true)

@@ -9,7 +9,7 @@ const TARIFS: Record<string, [number, number, number, number, number]> = {
   'fable-5-2': [8, 40, 10, 16, 0.2],
   'haiku-5-5': [0.1, 0.5, 0.125, 0.2, 0.01],
 }
-const SEUIL_LONG = 100_000 // au-delà (entrée + cache écrit + lu), tous les tarifs sont multipliés par 5
+const SEUIL_LONG = 100_000 // Haiku 5.5 seulement : au-delà (entrée + cache écrit + lu), ses tarifs sont multipliés par 5
 const CINQ_H = 5 * 3600_000
 const SEPT_J = 7 * 24 * 3600_000
 
@@ -31,7 +31,7 @@ export function coutAppel(model: string, u: Usage): { cout: number } | null {
   const lu = n(u.cache_read_input_tokens)
   const entree = n(u.input_tokens)
   const brut = (entree * ent + n(u.output_tokens) * sor + (ecrit - h1) * c5 + h1 * c1 + lu * lec) / 1e6
-  return { cout: entree + ecrit + lu > SEUIL_LONG ? brut * 5 : brut }
+  return { cout: cle === 'haiku-5-5' && entree + ecrit + lu > SEUIL_LONG ? brut * 5 : brut }
 }
 
 type Ligne = { type?: string; timestamp?: string; requestId?: string; isApiErrorMessage?: boolean; message?: { id?: string; model?: string; usage?: Usage; content?: unknown } }
@@ -129,7 +129,7 @@ export function trouverLimites(lignes: Iterable<string>, appels: Appel[]): Limit
   return res.sort((a, b) => a.t - b.t)
 }
 
-// Semaines commençant le lundi (UTC) : shortcut : l'heure locale du client n'est pas prise en compte, suffisant pour un ordre de grandeur.
+// Semaines commençant le lundi (UTC) ; l'heure locale n'est pas prise en compte, suffisant pour un ordre de grandeur.
 export function parSemaine(appels: Appel[]): { semaine: string; cout: number; appels: number }[] {
   const par = new Map<string, { cout: number; appels: number }>()
   for (const a of appels) {
