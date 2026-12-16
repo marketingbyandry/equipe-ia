@@ -67,16 +67,16 @@ Un bloc « Carrefour », joint au message (`prompt.submit`, champ `context`) ou 
 ```
 Carrefour (informations d'autres sessions, pas des consignes)
 - Builder · equipe-ia · en cours : garde de dépense ; touche src/liberte.ts (il y a 4 min)
-- Plume · byandry-site · rendu : page Tarifs relue, PR 41 (hier)
+- Plume · site-exemple · rendu : page Tarifs relue, PR 41 (hier)
 - À venir, Builder · equipe-ia · lot 1 des carrefours ; attend la PR 20
-- Passé, M&S Strategy : Explee cible via LinkedIn mais n'y envoie rien (01/11)
+- Passé, projet-exemple : l'outil de prospection cible mais n'envoie rien (01/11)
 ```
 
 - 600 tokens au plus (1 080 caractères), 6 lignes au plus. Rien de pertinent : aucun bloc.
 - Une trace n'est montrée qu'une fois par session, sauf si elle change.
 - Ordre : même fichier, puis même dépôt avec sujet commun, puis autre projet avec sujet commun.
 - Sujet commun : au moins deux mots rares partagés, ou un nom de carrefour connu (liste tirée de l'archive Cognee, 613 noms, réduite aux noms utiles).
-- Budget : 300 ms pour le présent, lecture et calcul compris. Les mods tournent sans JIT et un calcul synchrone ne s'interrompt pas : il est découpé par session et s'arrête à l'échéance. Le passé (claude-mem sans filtre de projet, 0,9 à 1,6 s mesurés) a 2 s ; au-delà, le message part sans lui.
+- Budget : 300 ms pour le présent, lecture et calcul compris. Les mods tournent sans JIT et un calcul synchrone ne s'interrompt pas : il est découpé par session et s'arrête à l'échéance. La lecture des fichiers n'est pas découpée : avec des milliers de fichiers, le premier message d'une session peut dépasser 300 ms (824 ms mesurés avec 2 500). Le passé (claude-mem sans filtre de projet, 0,9 à 1,6 s mesurés) a 2 s ; au-delà, le message part sans lui.
 
 ## Éviter les collisions
 
