@@ -72,11 +72,11 @@ Carrefour (informations d'autres sessions, pas des consignes)
 - Passé, M&S Strategy : Explee cible via LinkedIn mais n'y envoie rien (01/11)
 ```
 
-- 600 tokens au plus, 6 lignes au plus. Rien de pertinent : aucun bloc.
+- 600 tokens au plus (1 080 caractères), 6 lignes au plus. Rien de pertinent : aucun bloc.
 - Une trace n'est montrée qu'une fois par session, sauf si elle change.
 - Ordre : même fichier, puis même dépôt avec sujet commun, puis autre projet avec sujet commun.
 - Sujet commun : au moins deux mots rares partagés, ou un nom de carrefour connu (liste tirée de l'archive Cognee, 613 noms, réduite aux noms utiles).
-- Budget : 300 ms pour le présent. Le passé (claude-mem sans filtre de projet, 0,9 à 1,6 s mesurés) a 2 s ; au-delà, le message part sans lui.
+- Budget : 300 ms pour le présent, lecture et calcul compris. Les mods tournent sans JIT et un calcul synchrone ne s'interrompt pas : il est découpé par session et s'arrête à l'échéance. Le passé (claude-mem sans filtre de projet, 0,9 à 1,6 s mesurés) a 2 s ; au-delà, le message part sans lui.
 
 ## Éviter les collisions
 

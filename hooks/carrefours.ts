@@ -1,5 +1,5 @@
 import { EMPLOYES, employePourAgent } from '../src/equipe'
-import { JOURS_14, MIN_30, chercherCollision, composerBloc, debutDe, demandeSeule, depotPrincipal, deposer, idPresence, lireSession, marquerVus, nettoyer, presenceDe, refusCollision, retirer, sansSujet, selectionner, vide } from '../src/carrefours'
+import { JOURS_14, MIN_30, chercherCollision, composerBloc, debutDe, demandeSeule, depotPrincipal, deposer, etapesSelection, idPresence, lireSession, marquerVus, nettoyer, presenceDe, refusCollision, retirer, sansSujet, vide } from '../src/carrefours'
 import type { FichierSession, Moi, Trace } from '../src/carrefours'
 import { employe, force, proc } from './actions'
 import type { Dollar } from './actions'
@@ -8,6 +8,8 @@ import type { Dollar } from './actions'
 // Les fonctions exportées ne lèvent jamais : une panne des carrefours ne doit bloquer ni un message ni un outil.
 
 const BUDGET_MS = 300
+// Sessions calculées entre deux lectures de l'heure (0,1 à 0,4 ms chacune).
+const PAS = 10
 // Avant une écriture, manquer une collision coûte plus cher qu'un peu d'attente.
 const BUDGET_COLLISION_MS = 1000
 // Deux essais plus rapprochés viennent de la même réponse du modèle : il n'a pas encore lu le refus.
@@ -51,7 +53,7 @@ async function dossier($: Dollar): Promise<string> {
 async function borner<T>($: Dollar, ou: string, ms: number, tache: Promise<T>): Promise<T | null> {
   let minuteur: { cancel: () => void } | undefined
   const limite = new Promise<null>((ok) => {
-    minuteur = $.clock.after(Math.max(1, ms), () => {
+    minuteur = $.clock.after(ms, () => {
       noter($, ou, `limite de ${ms} ms dépassée`)
       ok(null)
     })
@@ -163,6 +165,18 @@ async function nomsConnus($: Dollar): Promise<string[]> {
   return texte.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'))
 }
 
+// Bloc calculé par étapes, abandonné à l'échéance `fin` : le minuteur de `borner` ne peut pas interrompre un calcul synchrone.
+async function composerAvant($: Dollar, ou: string, fin: number, etapes: ReturnType<typeof etapesSelection>): Promise<ReturnType<typeof composerBloc>> {
+  for (let i = 0; ; i++) {
+    const e = etapes.next()
+    if (e.done) return composerBloc(e.value)
+    if (i % PAS === 0 && (await $.clock.now()) >= fin) {
+      noter($, ou, `calcul arrêté à ${BUDGET_MS} ms, après ${i + 1} étapes`)
+      return null
+    }
+  }
+}
+
 async function moiPour($: Dollar, sid: string, mien: FichierSession, texte: string, now: number, principal: boolean): Promise<Moi> {
   const touches = mien.traces.filter((t) => t.type === 'fichier' && t.chemin !== undefined && now - t.t < JOUR)
   const depotsMiens = [proc.depot, ...touches.map((t) => t.depot)].filter((d): d is string => typeof d === 'string')
@@ -187,7 +201,7 @@ export async function carrefourMessage($: Dollar, texte: string, titulaire: stri
       const [mien, autres] = await Promise.all([lireMien($, sid), lireAutres($, sid, debut - JOURS_14)])
       // « continue » : le sujet en cours compte autant que ces mots.
       const complet = sansSujet(texte) ? `${texte}\n${presenceDe(mien)?.sujet ?? ''}` : texte
-      return composerBloc(selectionner(autres, await moiPour($, sid, mien, complet, debut, true), debut, mien.vus))
+      return composerAvant($, 'bloc', debut + BUDGET_MS, etapesSelection(autres, await moiPour($, sid, mien, complet, debut, true), debut, mien.vus))
     }
     const bloc = await borner($, 'bloc', BUDGET_MS, preparer()).catch((err) => {
       noter($, 'bloc', err)
@@ -198,7 +212,11 @@ export async function carrefourMessage($: Dollar, texte: string, titulaire: stri
       const poser = presence(await propreSujet)
       await modifierMien($, sid, (f) => (bloc === null ? poser(f) : marquerVus(poser(f), bloc.cles)))
     }
-    await borner($, 'présence', BUDGET_MS - ((await $.clock.now()) - debut), deposerPresence()).catch((err) => noter($, 'présence', err))
+    const reste = debut + BUDGET_MS - (await $.clock.now())
+    const depot = deposerPresence()
+    const fini = (reste > 0 ? borner($, 'présence', reste, depot) : depot).catch((err) => noter($, 'présence', err))
+    if (reste > 0) await fini
+    else noter($, 'présence écrite sans attendre :', `budget de ${BUDGET_MS} ms épuisé`)
     // Mesures du banc : attente ajoutée et taille du bloc.
     noter($, 'mesure', `attente=${(await $.clock.now()) - debut}ms bloc=${bloc?.texte.length ?? 0}c lignes=${bloc?.cles.length ?? 0}`)
     return bloc?.texte ?? null
@@ -217,7 +235,7 @@ export async function carrefourSousAgent($: Dollar, e: { prompt: string; descrip
     const preparer = async () => {
       // Sa propre session illisible n'ôte que des dépôts à comparer : le bloc part quand même.
       const [mien, autres] = await Promise.all([lireMien($, sid).catch(() => vide(sid)), lireAutres($, sid, now - JOURS_14)])
-      return composerBloc(selectionner(autres, await moiPour($, sid, mien, `${e.description}\n${e.prompt}`, now, false), now, e.fork ? mien.vus : []))
+      return composerAvant($, 'sous-agent', now + BUDGET_MS, etapesSelection(autres, await moiPour($, sid, mien, `${e.description}\n${e.prompt}`, now, false), now, e.fork ? mien.vus : []))
     }
     return (await borner($, 'sous-agent', BUDGET_MS, preparer()))?.texte ?? null
   } catch (err) {

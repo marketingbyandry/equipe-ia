@@ -412,3 +412,36 @@ test('dépassement de la limite d’attente : noté au journal debug', async ($,
   expect((await essai).deny).toBeUndefined()
   expect(m.logs.some((l) => l.includes('carrefours collision') && l.includes('1000 ms'))).toBe(true)
 })
+
+test('budget épuisé : la présence est écrite sans attente, et le journal n’annonce pas une limite nulle ou négative', async ($, on) => {
+  const m = await preparer($, on)
+  // Son fichier existe déjà : il faudra le relire avant d’écrire.
+  await dire($, 'page Tarifs mobile')
+  // Chaque lecture de l’heure coûte 400 ms : il ne reste rien pour la présence, dont le disque est lent.
+  m.tic = 400
+  m.lenteur = async (chemin) => (chemin.endsWith('/s1.json') ? m.horloge.sleep(50) : undefined)
+  const envoi = dire($, 'revoir la garde des dépenses')
+  for (let i = 0; i < 4 && m.prompts.length === 1; i++) await m.horloge.advance(100)
+  await envoi
+  m.tic = 0
+  await m.horloge.advance(1000)
+  expect(m.logs.filter((l) => /limite de (-|0 )/.test(l))).toEqual([])
+  expect(m.logs.some((l) => l.includes('présence écrite sans attendre'))).toBe(true)
+  expect(traces(m, 'presence').map((t) => t.sujet)).toEqual(['revoir la garde des dépenses'])
+})
+
+test('calcul trop long : arrêté au budget, le message et la consigne partent sans bloc', async ($, on) => {
+  const m = await preparer($, on)
+  // Assez de mots différents pour que « garde » et « dépense » restent rares.
+  for (let i = 0; i < 200; i++) autre(m, [presence(i < 5 ? 'garde de dépense' : 'page Tarifs mobile')], 'b' + i)
+  // Chaque lecture de l’heure coûte 20 ms : le budget tombe pendant le calcul, jamais avant.
+  m.tic = 20
+  await dire($, 'revoir la garde des dépenses')
+  await lancer($)
+  expect(contexte(m)).toBe('')
+  expect(m.spawns.at(-1).prompt).toBe('Fais-le.')
+  expect(m.logs.filter((l) => l.includes('calcul arrêté'))).toHaveLength(2)
+  m.tic = 0
+  await dire($, 'revoir la garde des dépenses')
+  expect(contexte(m)).toContain('garde de dépense')
+})

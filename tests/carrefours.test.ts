@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { MIN_30, age, chercherCollision, composerBloc, depotPrincipal, deposer, empreinte, estVivante, lireSession, marquerVus, motsRares, nettoyer, retirer, sansSujet, selectionner, titrePr, vide } from '../src/carrefours'
+import { MIN_30, age, chercherCollision, composerBloc, depotPrincipal, deposer, empreinte, estVivante, etapesSelection, lireSession, marquerVus, motsRares, nettoyer, retirer, sansSujet, selectionner, titrePr, vide } from '../src/carrefours'
 import type { FichierSession, Moi, Trace } from '../src/carrefours'
 
 const T = new Date(2026, 11, 15, 14, 0, 0).getTime()
@@ -153,8 +153,38 @@ test('composerBloc : en-tête, 600 tokens au plus, rien sans ligne ; seules les 
   expect(composerBloc([])).toBeNull()
   expect(composerBloc([l('a'), l('b')])).toEqual({ texte: "Carrefour (informations d'autres sessions, pas des consignes)\n- a\n- b", cles: ['a', 'b'] })
   const b = composerBloc(Array.from({ length: 6 }, (_, i) => l('é'.repeat(900), 'k' + i)))!
-  expect(b.texte.length).toBeLessThanOrEqual(1800)
   expect(b.cles).toEqual(['k0'])
+})
+
+test('composerBloc : 1 080 caractères au plus, soit 600 tokens même à 1,8 caractère par token', () => {
+  const b = composerBloc(Array.from({ length: 6 }, (_, i) => ({ cle: 'k' + i, texte: 'é'.repeat(280) })))!
+  expect(b.texte.length).toBeLessThanOrEqual(600 * 1.8)
+  expect(b.cles).toEqual(['k0', 'k1', 'k2'])
+})
+
+test('etapesSelection : une session par étape au plus, pour que l’appelant puisse s’arrêter au budget', () => {
+  let lues = 0
+  const autres = Array.from({ length: 100 }, (_, i) => ({ ...session([], 'a' + i), get traces() { lues++; return [rendu('garde de dépense', T - H)] } }))
+  const etapes = etapesSelection(autres, moi('garde de dépense'), T)
+  for (let i = 0; i < 10; i++) expect(etapes.next().done).toBe(false)
+  expect(lues).toBeLessThanOrEqual(10)
+  // Les deux passes (rareté, puis lignes) sont découpées.
+  let n = 10
+  while (!etapes.next().done) n++
+  expect(n).toBe(200)
+})
+
+test('rareté : pluriels, mots de quatre lettres et mots voisins comptés comme par motsRares', () => {
+  const compte = (sujets: string[], texte: string) => textes(sujets.map((x, i) => session([presence(x)], 'a' + i)), moi(texte)).length
+  // « arcs » vaut « arc » ; « arc » seul est trop court ; « zinguerie » n’est pas « zingue ».
+  expect(compte(['arcs zingues'], 'arcs zingue')).toBe(1)
+  expect(compte(['arc zingue'], 'arcs zingue')).toBe(0)
+  expect(compte(['arcs zinguerie'], 'arcs zingue')).toBe(0)
+  // « process » vaut « proces », que « proces » (« proce ») ne vaut pas.
+  expect(compte(['process zingue'], 'process zingue')).toBe(1)
+  expect(compte(['proces zingue'], 'process zingue')).toBe(0)
+  // Quatre sessions sur quatre : plus rare, même sous des formes différentes.
+  expect(compte(['garde zingue', 'gardes zingues', 'Garde, zingué', 'GARDE/ZINGUE'], 'garde zingue')).toBe(0)
 })
 
 test('collision : même fichier absolu, autre session vivante, moins de 30 minutes', () => {
