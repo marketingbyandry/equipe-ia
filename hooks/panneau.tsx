@@ -6,6 +6,7 @@ import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { chaine, nomDe } from '../src/reveil'
 import { empruntsValides } from '../src/filtrage'
 import { lireFiche } from '../src/vault'
+import { basculerCarrefours, carrefoursActifs } from './carrefours'
 import { PANNEAU, aujourdhui, autoActif, basculerAuto, basculerFiltrage, modeFiltrage, demarrerCombo, employe, fsDe, majAccords, passer, proc, rafraichir, reveiller, suspendreSiRemplace } from './actions'
 import type { Dollar, ModeFiltrage } from './actions'
 
@@ -67,6 +68,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     const ongletCourant = await read($, onglet)
     const auto = await autoActif($)
     const filtrage = await modeFiltrage($)
+    const carrefours = await carrefoursActifs($)
     const empruntsIgnores = empruntsValides(fiches[EMPLOYES.findIndex((x) => x.cle === cle)]?.emprunts ?? []).ignores
 
     const ligne = (i: number) => {
@@ -108,6 +110,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
         )}
         <Button key="auto" label={`Auto : ${auto ? 'oui' : 'non'}`} variant={auto ? 'primary' : undefined} onPress={() => agir($, 'auto', () => basculerAuto($))} />
         <Button key="filtrage" label={`Filtrage : ${NOM_MODE[filtrage]} (au prochain envoi ou à la compaction)`} variant={filtrage !== 'non' ? 'primary' : undefined} onPress={() => agir($, 'filtrage', () => basculerFiltrage($))} />
+        <Button key="carrefours" label={`Carrefours : ${carrefours ? 'oui' : 'non'}`} variant={carrefours ? 'primary' : undefined} onPress={() => agir($, 'carrefours', () => basculerCarrefours($))} />
         <Box>
           <Button key="onglet-employes" label="Employés" variant={ongletCourant === 'employes' ? 'primary' : undefined} onPress={() => agir($, 'onglet', () => update($, onglet, () => 'employes').then(() => undefined))} />
           <Button key="onglet-combinaisons" label="Combinaisons" variant={ongletCourant === 'combinaisons' ? 'primary' : undefined} onPress={() => agir($, 'onglet', () => update($, onglet, () => 'combinaisons').then(() => undefined))} />

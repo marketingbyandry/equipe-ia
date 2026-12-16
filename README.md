@@ -85,6 +85,24 @@ L'employé en place, ou la session principale quand personne n'est en place, peu
 - Les refus nomment le cas (« Publication », « Envoi », « Dépense de crédits », « Achat, déploiement, partage ou commande fourre-tout ») et disent comment autoriser (« ok envoie » pour un envoi, « ok publie » pour le reste, en tête de message, un seul appel).
 - Chaque section de réveil rappelle l'outil à l'employé.
 
+## Carrefours (0.8.0)
+
+Quand plusieurs sessions travaillent en même temps, chacune voit ce que les autres font et qui la concerne. Aucun appel de modèle. Lot 1 sur trois (conception : `docs/superpowers/specs/2026-12-15-carrefours-design.md`) : ni relais entre sessions, ni travail prévu, ni rappel du passé pour l'instant.
+
+- **Traces** : chaque session écrit seule son fichier `~/.claude/equipe-ia/carrefours/<session>.json` (50 traces au plus, fichiers de plus de 14 jours effacés au démarrage).
+  - présence : à chaque message d'Antoine et au lancement d'un sous-agent ; employé, projet et 100 premiers caractères du sujet. Un message sans sujet (« ok », « continue ») garde le précédent ;
+  - fichier : après un Edit ou un Write réussi ;
+  - rendu : fin de tour dont la réponse porte une ligne `bilan::`, PR créée par `gh pr create`, réponse à `demander_a`.
+  - Le sujet passe par le masquage du moteur (`$.session.redact`), puis par un filtre local (variables `…SECRET…`, `…PASS=`, `…KEY=`, « mot de passe X », identifiants dans une adresse, webhooks, jetons connus) ; si le moteur refuse, le filtre local suffit. C'est au mieux : un secret sans forme ni annonce peut passer.
+  - Si le fichier de la session existe mais reste illisible, il est laissé tel quel : plus de trace pour cette session, une ligne au journal debug.
+- **Bloc « Carrefour »**, joint au message ou à la consigne d'un sous-agent : 6 lignes et 1 080 caractères au plus (600 tokens comptés à 1,8 caractère par token ; mesuré sur Haiku : 2,4 en moyenne, 1,95 pour un bloc dense), rien s'il n'y a rien de pertinent. Dans l'ordre : même fichier, même dépôt avec sujet commun, autre projet avec sujet commun (deux mots rares, cherchés dans les 600 premiers caractères du message). Une ligne n'est montrée qu'une fois par session, sauf si elle change ; un sous-agent, dont le contexte est neuf, la reçoit quand même. Au-delà de 300 ms, le message part sans bloc : le calcul regarde l'heure toutes les 10 sessions et s'arrête de lui-même. Avec 300 sessions gardées de 50 traces, le premier message d'une session est le plus lent (il lit tous les fichiers) et peut partir sans bloc sur une machine chargée ; les lignes restent à montrer au suivant. La lecture des fichiers, elle, n'est pas découpée : avec 2 500 fichiers, ce premier message a attendu 824 ms.
+- **Collision** : un Edit ou un Write sur un fichier qu'une autre session vivante a modifié depuis moins de 30 minutes est refusé une fois, avec qui, quoi et quand ; l'essai suivant passe. Deux essais à moins d'une seconde comptent pour un seul (le modèle n'a pas encore lu le refus). Un refus vaut pour la session signalée et expire après 30 minutes. Deux worktrees du même dépôt ne se bloquent pas. Une modification faite par Bash n'est pas vue.
+- **Éteindre** : « Carrefours : oui/non » dans `/equipe` (oui par défaut, retenu entre les sessions), ou `EQUIPE_CARREFOURS=0` pour un processus (`1` force oui). Éteint : ni trace, ni bloc, ni refus.
+- Une panne des carrefours ne bloque ni message ni outil ; elle va au journal debug, avec l'attente et la taille du bloc à chaque message (`carrefours mesure`).
+- Facultatif : `~/.claude/equipe-ia/carrefours/noms.txt`, un nom par ligne (outil, client, produit) ; un seul de ces noms en commun suffit alors à rapprocher deux sessions. Aucune liste n'est livrée.
+- `EQUIPE_CARREFOURS_DIR` : autre dossier de traces pour un processus (essais).
+- Les agents de workflow ne reçoivent pas le bloc et n'ont pas de trace de présence ; leurs fichiers modifiés comptent. Entre la session et ses propres sous-agents, rien n'est signalé.
+
 ## Limites (v1)
 
 - Au milieu d'une conversation, la section de réveil est jointe au premier message qui suit le réveil ; elle est aussi ajoutée au prompt système à chaque composition, relue dans la note (une nouvelle ligne de journal du titulaire peut donc modifier ce prompt).

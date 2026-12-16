@@ -99,7 +99,7 @@ test('fin en route à 5 s pile (hand-back, outil resté offert) : le résultat d
   let fini = false
   m.surSpawn = async (id) => {
     await handBack($, id)
-    m.ecritureLente = 10_000
+    m.lenteur = async (chemin) => (chemin === note('Créateur') ? m.horloge.sleep(10_000) : undefined)
     fini = true
     return ''
   }

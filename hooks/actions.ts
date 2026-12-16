@@ -40,6 +40,8 @@ const JOURS_30 = 30 * 24 * 3600 * 1000
 export const proc = {
   vault: '',
   projet: '',
+  // Racine du dépôt principal de la session (null : hors dépôt), commune à ses worktrees.
+  depot: null as string | null,
   aPrevenu: false,
   // Commande interne : description unique d'un appel en cours -> employé appelé et liberté de l'appelant au lancement (plancher de la sienne).
   appeles: new Map<string, { cle: string; plancher: Liberte }>(),
@@ -262,7 +264,7 @@ export async function majStatut($: Dollar): Promise<void> {
 
 // Mode Auto : réglage de la personne, gardé dans le store pour toutes les sessions (défaut : non).
 // Variable EQUIPE_AUTO (« 1 » ou « 0 ») : force le réglage pour ce processus (bancs d'essai), sans toucher au store ; EQUIPE_FILTRAGE : voir modeFiltrage.
-const force = (v: string | undefined | null): boolean | null => (v === '1' ? true : v === '0' ? false : null)
+export const force = (v: string | undefined | null): boolean | null => (v === '1' ? true : v === '0' ? false : null)
 
 export async function autoActif($: Dollar): Promise<boolean> {
   return force(await $.env.get('EQUIPE_AUTO')) ?? (await $.store.get('auto')) === true

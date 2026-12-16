@@ -4,6 +4,7 @@ import type { Register } from 'claude-code'
 import type { Liberte } from '../src/fiche'
 import { EMPLOYES, employePourAgent, lireArobase } from '../src/equipe'
 import { choisirAuto, choisirParComprehension, comprendre, trancherEgalite } from '../src/auto'
+import { titrePr } from '../src/carrefours'
 import { VIDE } from '../src/etat'
 import { extraireFait, extrairePr, ligneDelegation, nomProjet } from '../src/journal'
 import { agitMcp, ajouterTrailer, decider, estAccordEnvoi, estAccordPublication, estEnvoi, estPublication, plusStricte, refusAppele, refusHorsBoite } from '../src/liberte'
@@ -13,6 +14,7 @@ import { filtrerInstructionsMcp, filtrerListeSkills, agentOffert, outilOffert } 
 import { PANNEAU, boiteDe, figerFiltre, figerSocle, autoActif, consommerAccord, majAccords, noterRefus, perimerAccords, identifierSousAgent, releverAgents, ecrireAutoSession, figerSection, aujourdhui, employe, ecrireOuFile, fsDe, journaliserSession, lireAutoSession, proc, purgerAttentes, rafraichir, rejouer, restaurer, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, interrompreAppels, lignesEnCours, rendreAppel } from './commande'
+import { alerteCollision, carrefourMessage, carrefourSousAgent, fermerSession, finSousAgent, presenceSousAgent, purgerTraces, traceFichier, traceRendu } from './carrefours'
 import { enregistrerPanneau } from './panneau'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
@@ -79,12 +81,15 @@ async function initialiser($: Dollar, cwd: string): Promise<void> {
   proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
   proc.aPrevenu = false
   proc.releve = (await $.env.get('EQUIPE_RELEVE_AGENTS')) === '1'
-  proc.projet = nomProjet(cwd, (await $.session.repo().catch(() => null))?.remote ?? null)
+  const depot = await $.session.repo().catch(() => null)
+  proc.projet = nomProjet(cwd, depot?.remote ?? null)
+  proc.depot = depot?.root ?? null
   await $.command.register({ name: 'equipe', description: 'Ouvre ou ferme le panneau Équipe' })
   await $.tool.register(SPEC_OUTIL)
   await enregistrerEquipe($)
   await rejouer($)
   await restaurer($)
+  await purgerTraces($)
 }
 
 // Rattrapage après un rechargement : vault vide = processus pas initialisé depuis le dernier chargement du mod.
@@ -177,6 +182,8 @@ export const register: Register = (on, options) => {
         }
         await update($, contextePending, () => false)
       }
+      const bloc = await carrefourMessage($, texte, await read($, titulaire))
+      if (bloc !== null) context = [...(context ?? []), bloc]
       return next({ ...e, text: texte, context })
     } catch (err) {
       log($, 'prompt.submit', err)
@@ -193,6 +200,16 @@ export const register: Register = (on, options) => {
     } catch (err) {
       log($, 'prompt.compose', err)
     }
+    return r
+  })
+
+  // Carrefours : le bloc s'ajoute à la consigne d'un sous-agent. Pas à une reprise (sa consigne est figée) ni à un agent de workflow (un par étape : trop de traces, et la réécriture n'y est pas essayée).
+  on('agent.spawn', async ($, e, next) => {
+    if (e.resume !== undefined || e.workflow !== undefined) return next(e)
+    await assurerInit($).catch((err) => log($, 'reinit', err))
+    const bloc = await carrefourSousAgent($, e)
+    const r = await next(bloc === null ? e : { ...e, prompt: `${e.prompt}\n\n${bloc}` })
+    if (r.deny === undefined && r.agentId !== undefined) await presenceSousAgent($, r.agentId, e)
     return r
   })
 
@@ -245,7 +262,13 @@ export const register: Register = (on, options) => {
       // Un doute sur un sous-agent dès qu'un appel a eu lieu (liste des agents illisible…) : on refuse, on ne laisse pas passer.
       if (e.agentId !== undefined && (proc.appeles.size > 0 || proc.agents.size > 0)) return { deny: 'Contrôle de liberté impossible pour ce sous-agent : refusé par prudence.' }
     }
+    const ecrit = e.tool === 'Edit' || e.tool === 'Write' ? e.file_path : null
+    if (ecrit !== null) {
+      const refus = await alerteCollision($, ecrit, e.agentId)
+      if (refus !== null) return { deny: refus }
+    }
     const ran = await next(sortant)
+    if (ecrit !== null && ran.deny === undefined && ran.isError !== true) await traceFichier($, ecrit, e.agentId, await read($, titulaire).catch(() => null))
     try {
       // Journalisée seulement si l'appel n'a pas été refusé.
       if (cible !== null && ran.deny === undefined) await ecrireOuFile($, cible, ligneDelegation({ date: aujourdhui(), projet: proc.projet, par, description }))
@@ -256,7 +279,10 @@ export const register: Register = (on, options) => {
       if (e.tool === 'Bash' && /\bgh\s+pr\s+create\b/.test(e.command) && ran.deny === undefined && ran.isError !== true) {
         const sortie = (ran.result as { stdout?: string } | undefined)?.stdout ?? ran.text ?? ''
         const url = extrairePr(sortie)
-        if (url !== null) await update($, depuisReveil, (d) => ({ ...d, prs: [...d.prs, url] }))
+        if (url !== null) {
+          await update($, depuisReveil, (d) => ({ ...d, prs: [...d.prs, url] }))
+          await traceRendu($, { cle: 'pr', employe: await read($, titulaire), sujet: titrePr(e.command), lien: url, agent: e.agentId })
+        }
       }
     } catch (err) {
       log($, 'tool.call/pr', err)
@@ -306,6 +332,7 @@ export const register: Register = (on, options) => {
     // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte ; celui d'un employé appelé rend son travail à demander_a.
     if (e.agentId !== undefined) {
       if (proc.appeles.size > 0) await rendreAppel($, e.agentId, e.answer, e.reason).catch((err) => log($, 'turn.complete/appel', err))
+      await finSousAgent($, e.agentId)
     } else {
       try {
         const fait = (await read($, titulaire)) !== null ? extraireFait(e.answer) : null
@@ -313,6 +340,9 @@ export const register: Register = (on, options) => {
       } catch (err) {
         log($, 'turn.complete', err)
       }
+      // Carrefours : un rendu, si la réponse en annonce un (ligne bilan::). Les autres fins de tour n'apprennent rien aux autres sessions.
+      const rendu = e.isAborted ? null : extraireFait(e.answer)
+      if (rendu !== null) await traceRendu($, { cle: 'tour', employe: await read($, titulaire).catch(() => null), sujet: rendu, lien: extrairePr(rendu) ?? extrairePr(e.answer) })
       // Fin (ou interruption) du tour : l'accord d'Antoine ne vaut que pour ce tour ; restent seules les lignes « en cours » des appels qui courent encore.
       try {
         await perimerAccords($)
@@ -339,6 +369,7 @@ export const register: Register = (on, options) => {
     } catch (err) {
       log($, 'session.end', err)
     }
+    await fermerSession($, e.sessionId)
     // Le texte du dernier message ne reste pas dans le store après la session.
     await ecrireAutoSession($, { precedent: null }).catch((err) => log($, 'session.end/precedent', err))
     return next(e)
