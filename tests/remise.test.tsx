@@ -256,6 +256,32 @@ for (const tenu of [false, true]) {
   }
 }
 
+// Rapport du run 1 retardé (par la revue d'auto mode, par exemple) jusqu'après le réveil du run 2 : non vérifié, possible si l'ordre est rapport après turn.complete.
+test('travail en arrière-plan, rapport du run 1 arrivé après le réveil : apparié à sa remise, chaque rendu remis une fois, rien en double', async ($, on) => {
+  const { m, finir } = await appelDetache($, on, (m) => (m.rapportApres = true))
+  m.sansRapport = true
+  await finir(PROVISOIRE)
+  await $.turn.start({ text: 'Travail en arrière-plan terminé.', turnId: 't2', agentId: 'ag1' })
+  expect((await $.agent.report({ agentId: 'ag1', subagentType: 'equipe-ia:createur', provider: PROVIDER, status: 'completed', text: PROVISOIRE })).consumed).toBeDefined()
+  m.sansRapport = false
+  await finirSousAgent(m, 'ag1', 'equipe-ia:createur', RENDU)
+  expect(textes(m)).toEqual([TETE + PROVISOIRE, TETE + RENDU])
+  expect(m.livraisonsMoteur ?? []).toHaveLength(0)
+})
+
+// Run remis sans rapport (run tenu, non vérifié) : le rapport qui suit la reprise est celui du nouveau run ; sans turn.complete, le plafond remet son texte.
+test('travail en arrière-plan, run remis sans rapport, run repris sans turn.complete : le plafond remet le texte de son rapport, une fois', async ($, on) => {
+  const { m, finir } = await appelDetache($, on, (m) => (m.sansRapport = true))
+  await finir(PROVISOIRE)
+  await $.turn.start({ text: 'Travail en arrière-plan terminé.', turnId: 't2', agentId: 'ag1' })
+  expect((await $.agent.report({ agentId: 'ag1', subagentType: 'equipe-ia:createur', provider: PROVIDER, status: 'completed', text: RENDU })).consumed).toBeDefined()
+  await m.horloge.advance(PLAFOND_MS)
+  await m.horloge.settle()
+  const remis = [...textes(m), ...notes(m)]
+  expect(remis).toHaveLength(2)
+  expect(remis.join('\n').split(RENDU)).toHaveLength(2)
+})
+
 test('Échap n’arrête que les appels lancés dans le tour interrompu : celui d’un tour précédent continue et rend une fois', async ($, on) => {
   const m = brancher(on)
   const fins: Record<string, (vie: any) => void> = {}
