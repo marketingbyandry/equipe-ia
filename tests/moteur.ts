@@ -32,6 +32,20 @@ export type Moteur = {
   avant?: (cible: string) => void
   // Le moteur refuse les appels d'outil (hors le mod) : une délégation refusée ne doit rien journaliser.
   refus?: boolean
+  // L'outil s'exécute et échoue.
+  erreur?: boolean
+  // Fait attendre la lecture d'un dossier ou d'un fichier.
+  lenteur?: (chemin: string) => Promise<void>
+  // Millisecondes que coûte chaque lecture de l'heure (`clock.now`) : un calcul long, sans attendre pour de vrai.
+  tic: number
+  session: string
+  // Nombre de lectures du fichier de traces de s1 qui échouent.
+  lecturesRatees: number
+  // Ce que `$.session.redact` rend.
+  masquer: (texte: string) => string
+  // Dates de modification des fichiers (défaut : le numéro de version) et liens symboliques suivis par `resolve`.
+  dates: Map<string, number>
+  liens: Map<string, string>
   // Sous-agents lancés par le mod ; `surSpawn` joue leur vie (appels d'outils, réponse finale) une fois l'id rendu.
   spawns: any[]
   surSpawn?: (id: string, spawn: any) => Promise<string | void> | string | void
@@ -50,19 +64,33 @@ export type Moteur = {
 
 // Le moteur sous le mod : disque et store en mémoire ; l'état des atomes est celui du kit.
 export function brancher(on: any): Moteur {
-  const m: Moteur = { disque: {}, store: new Map(), env: {}, statuts: [], toasts: [], logs: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], listes: 0, outilsDeclares: [], types: new Map(), outilsListe: [], invalidations: [], horloge: mock.clock(on) }
+  const horloge = mock.clock(((evenement: string, fn: any) =>
+    on(evenement, evenement !== 'clock.now' ? fn : async (...args: any[]) => {
+      if (m.tic > 0) await horloge.advance(m.tic)
+      return fn(...args)
+    })) as any)
+  const m: Moteur = { disque: {}, store: new Map(), env: {}, statuts: [], toasts: [], logs: [], appels: [], prompts: [], echecs: new Set(), ouverts: [], fermes: [], versions: new Map(), spawns: [], agents: [], listes: 0, outilsDeclares: [], types: new Map(), outilsListe: [], invalidations: [], tic: 0, session: 's1', lecturesRatees: 0, masquer: (t) => t, dates: new Map(), liens: new Map(), horloge }
   for (const e of EMPLOYES) m.disque[note(e.nom)] = fiche(e)
   // Boîte réelle du Marketeur (HubSpot CRM, comme dans le coffre) : son e-mailing HubSpot est dans sa boîte, hors de celle des autres (garde hors boîte de la PR #20).
   m.disque[note('Marketeur')] = m.disque[note('Marketeur')]!.replace('outils: [outil-marketeur]', 'outils: [outil-marketeur, "HubSpot CRM"]')
   on('fs.exists', (_: any, e: any) => ({ value: e.path in m.disque }))
-  on('fs.read', (_: any, e: any) => {
+  on('session.redact', (_: any, e: any) => ({ value: m.masquer(e.text) }))
+  on('fs.read', async (_: any, e: any) => {
+    await m.lenteur?.(e.path)
+    if (m.lecturesRatees > 0 && e.path.endsWith('/s1.json')) {
+      m.lecturesRatees--
+      throw new Error('EIO')
+    }
     if (e.path in m.disque) return { value: m.disque[e.path] }
     throw new Error('ENOENT ' + e.path)
   })
   const version = (k: string) => (k in m.disque ? (m.versions.get(k) ?? 1) : 0)
   on('fs.stat', (_: any, e: any) => {
-    if (!(e.path in m.disque)) throw new Error('ENOENT ' + e.path)
-    return { value: { kind: 'file', size: m.disque[e.path]!.length, mtimeMs: 0, isLink: false, version: version(e.path) } }
+    if (!(e.path in m.disque)) {
+      if (Object.keys(m.disque).some((k) => k.startsWith(e.path + '/'))) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, ...(e.resolve ? { realPath: e.path } : {}) } }
+      throw new Error('ENOENT ' + e.path)
+    }
+    return { value: { kind: 'file', size: m.disque[e.path]!.length, mtimeMs: 0, isLink: false, version: version(e.path), ...(e.resolve ? { realPath: m.liens.get(e.path) ?? e.path } : {}) } }
   })
   on('fs.write', (_: any, e: any) => {
     m.avant?.(e.path)
@@ -73,15 +101,22 @@ export function brancher(on: any): Moteur {
     m.versions.set(e.path, v)
     return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: v } }
   })
+  on('fs.remove', (_: any, e: any) => {
+    if (!(e.path in m.disque)) throw new Error('ENOENT ' + e.path)
+    delete m.disque[e.path]
+    return { value: undefined }
+  })
   // Entrées directes d'un dossier : fichiers et sous-dossiers (premier segment du chemin restant).
-  on('fs.list', (_: any, e: any) => {
+  on('fs.list', async (_: any, e: any) => {
+    await m.lenteur?.(e.path)
+    if ([...m.echecs].some((x) => e.path.includes(x))) throw new Error('EACCES')
     const noms = new Map<string, string>()
     for (const k of Object.keys(m.disque)) {
       if (!k.startsWith(e.path + '/')) continue
       const [premier, ...suite] = k.slice(e.path.length + 1).split('/')
       noms.set(premier!, suite.length > 0 ? 'dir' : 'file')
     }
-    return { value: [...noms].map(([name, kind]) => ({ name, kind, size: 0, mtimeMs: 0, isLink: false })) }
+    return { value: [...noms].map(([name, kind]) => ({ name, kind, size: 0, mtimeMs: kind === 'file' ? (m.dates.get(`${e.path}/${name}`) ?? m.versions.get(`${e.path}/${name}`) ?? 0) : 0, isLink: false })) }
   })
   const versionStore = (k: string) => (m.store.has(k) ? (m.versions.get('store:' + k) ?? 1) : 0)
   on('store.get', (_: any, e: any) => ({ value: m.store.get(e.key), version: versionStore(e.key) }))
@@ -114,7 +149,8 @@ export function brancher(on: any): Moteur {
     return { value: undefined }
   })
   on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? HOME : m.env[e.name] }))
-  on('session.id', () => ({ value: 's1' }))
+  on('session.id', () => ({ value: m.session }))
+  on('session.cwd', () => ({ value: '/p/equipe-ia' }))
   on('session.repo', () => ({ value: { root: '/p/equipe-ia', remote: 'git@github.com:marketingbyandry/equipe-ia.git', internal: false, name: null } }))
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -126,6 +162,7 @@ export function brancher(on: any): Moteur {
   on('tool.call', (_: any, e: any) => {
     m.appels.push(e)
     if (m.refus) return { deny: 'refusé' }
+    if (m.erreur) return { result: undefined, isError: true, text: 'échec' }
     return { result: { stdout: e.command?.includes('gh pr create') ? 'https://github.com/marketingbyandry/equipe-ia/pull/7\n' : '' } }
   })
   on('tool.register', (_: any, e: any) => {

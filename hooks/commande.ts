@@ -9,6 +9,7 @@ import { plusStricte } from '../src/liberte'
 import { construireSection } from '../src/reveil'
 import { lireAnnuaire, lireFiche } from '../src/vault'
 import type { Annuaire } from '../src/vault'
+import { traceRendu } from './carrefours'
 import { aujourdhui, attendreRendu, ecrireOuFile, employe, fsDe, proc, rafraichir, tronquer } from './actions'
 import type { Dollar } from './actions'
 
@@ -85,6 +86,7 @@ export async function finirAppel($: Dollar, agentId: string, rendu: string | nul
     } else {
       const livrables = [extrairePr(rendu), extraireFait(rendu)].filter((x): x is string => x !== null)
       await ecrireOuFile($, s.cle, ligneRendu({ date: aujourdhui(), projet: proc.projet, demandeur: s.demandeur, demande: s.courte, livrables }))
+      await traceRendu($, { cle: agentId, employe: s.cle, sujet: extraireFait(rendu) ?? s.courte, lien: extrairePr(rendu) })
     }
   } finally {
     await update($, enCours, (l) => l.filter((_, i) => i !== l.indexOf(s.ligne)))

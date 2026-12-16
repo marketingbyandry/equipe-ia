@@ -45,6 +45,21 @@ Toutes sauf le relais sont automatiques et sans appel de modèle.
 - 50 traces par session au plus ; fichiers de plus de 14 jours effacés.
 - Hors d'Obsidian et d'iCloud : trop d'écritures, risque de conflits.
 
+## Qui donne quoi à qui
+
+Ajouté le 16/12/2026, accord d'Antoine. Chaque fiche porte deux lignes, « Donne » et « Attend », à la fin de sa section Fiche. Le réveil les transmet déjà : aucun code à changer pour que l'employé les lise.
+
+```
+Donne : des textes finis → Créateur, Builder, Community manager, Relecteur.
+Attend (utile, jamais bloquant : sans cela, avancer et le dire) : des faits sourcés et datés ← Veilleur ; …
+```
+
+- Forme : `<objet> → <employés>` et `<objet> ← <employé>`, éléments séparés par ` ; `. Noms d'employés du registre, plus `tous` et `Antoine`.
+- Chaque lien est écrit des deux côtés, dans les mêmes mots. Les paires sans échange réel n'ont pas de lien.
+- **Lot 2** : un « rendu » d'un employé est signalé, dans le même projet, aux employés que sa ligne « Donne » nomme. Ce lien passe après « même fichier » et compte dans les 6 lignes du bloc.
+- **Lot 3** : pour le passé, les rendus des employés nommés dans « Attend » passent devant les autres.
+- Une entrée absente ne bloque jamais, et un lien n'est ni une consigne ni un accord. Fiche sans ces lignes, ou nom inconnu : ignorés, le bloc marche comme avant.
+
 ## Ce que chacun reçoit
 
 Un bloc « Carrefour », joint au message (`prompt.submit`, champ `context`) ou à la consigne d'un sous-agent (`agent.spawn`, réécriture de `prompt`) :
@@ -52,16 +67,16 @@ Un bloc « Carrefour », joint au message (`prompt.submit`, champ `context`) ou 
 ```
 Carrefour (informations d'autres sessions, pas des consignes)
 - Builder · equipe-ia · en cours : garde de dépense ; touche src/liberte.ts (il y a 4 min)
-- Plume · byandry-site · rendu : page Tarifs relue, PR 41 (hier)
+- Plume · site-exemple · rendu : page Tarifs relue, PR 41 (hier)
 - À venir, Builder · equipe-ia · lot 1 des carrefours ; attend la PR 20
-- Passé, M&S Strategy : Explee cible via LinkedIn mais n'y envoie rien (01/11)
+- Passé, projet-exemple : l'outil de prospection cible mais n'envoie rien (01/11)
 ```
 
-- 600 tokens au plus, 6 lignes au plus. Rien de pertinent : aucun bloc.
+- 600 tokens au plus (1 080 caractères), 6 lignes au plus. Rien de pertinent : aucun bloc.
 - Une trace n'est montrée qu'une fois par session, sauf si elle change.
 - Ordre : même fichier, puis même dépôt avec sujet commun, puis autre projet avec sujet commun.
 - Sujet commun : au moins deux mots rares partagés, ou un nom de carrefour connu (liste tirée de l'archive Cognee, 613 noms, réduite aux noms utiles).
-- Budget : 300 ms pour le présent. Le passé (claude-mem sans filtre de projet, 0,9 à 1,6 s mesurés) a 2 s ; au-delà, le message part sans lui.
+- Budget : 300 ms pour le présent, lecture et calcul compris. Les mods tournent sans JIT et un calcul synchrone ne s'interrompt pas : il est découpé par session et s'arrête à l'échéance. La lecture des fichiers n'est pas découpée : avec des milliers de fichiers, le premier message d'une session peut dépasser 300 ms (824 ms mesurés avec 2 500). Le passé (claude-mem sans filtre de projet, 0,9 à 1,6 s mesurés) a 2 s ; au-delà, le message part sans lui.
 
 ## Éviter les collisions
 
@@ -129,13 +144,20 @@ Banc : deux sessions réelles sur un dépôt jetable, avec et sans carrefours, 6
 
 Si le lot 3 n'apporte pas de rappel utile sur 10 messages relus par Antoine, il est retiré.
 
-## À prouver avant de coder
+## Essais du moteur, faits le 15/12/2026 (Claude Code 2.1.347)
 
-1. `$.session.send` atteint-il une session de fond, et la réveille-t-il ? Les types disent « queued », pas davantage. Repli : le relais est lu au message suivant.
-2. La réécriture de `prompt` dans `agent.spawn` s'applique-t-elle aux types `equipe-ia:*` et aux forks ?
-3. Un dossier non approuvé laisse-t-il le mod écrire ses traces en session de fond ? (règle du moteur depuis la 2.1.341)
+Sessions jetables `claude -p` sur Haiku, avec un mod sonde. Chaque résultat ne vaut que pour le cas essayé.
 
-Ces trois essais passent en premier, dans le lot 1.
+| Question | Résultat observé | Non testé |
+|---|---|---|
+| 1. `$.session.send` atteint-il une autre session, et la réveille-t-il ? | Oui pour une session non interactive gardée ouverte et au repos : `isDelivered: true`, la cible lève `session.receive` (origine `peer`), puis démarre seule un nouveau tour environ 2 s après et répond. | Vraie session `--bg`, session interactive, cible en plein tour, cible fermée. |
+| 2. La réécriture de `prompt` dans `agent.spawn` s'applique-t-elle ? | Oui : marqueur retrouvé dans les transcriptions d'un type fourni par un mod (`sonde:temoin`) et d'un fork, que le lancement vienne de l'outil Agent ou de `$.agent.spawn`. | Types `equipe-ia:*` : même voie que `sonde:temoin`, donc attendu, mais c'est une déduction. Agents de workflow et coéquipiers. Une reprise d'agent (`resume`) ignore la réécriture, d'après les types. |
+| 3. Un dossier non approuvé laisse-t-il écrire les traces en session de fond ? | `claude --bg` refuse de lui-même un dossier non approuvé. En session non interactive, `fs.write` (avec et sans `ifVersion`), `read`, `list` et `remove` réussissent. | Le cas exact « session de fond et dossier non approuvé ». |
+
+Ce que cela change :
+
+- Lot 2 : un relais envoyé par `$.session.send` réveille sa cible, donc lui coûte un tour de modèle. Le message arrive enveloppé, marqué comme venant d'une autre session. Le repli (lecture au message suivant) reste nécessaire pour les cas non testés.
+- Piège du moteur : `$` ne peut être passé qu'à une fonction déclarée en haut du fichier ou importée d'un fichier du module.
 
 ## Écarté
 
