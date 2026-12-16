@@ -89,3 +89,15 @@ test('semaines (lundi UTC) et fenêtres de 5 h', () => {
   expect(resumeFenetres(f)).toEqual({ n: 2, mediane: 4, max: 5 })
   expect(resumeFenetres([])).toEqual({ n: 0, mediane: 0, max: 0 })
 })
+
+test('limites : messages lus dans le désordre, le plus ancien de la fenêtre fait foi ; sans appel, pas de coût', () => {
+  const tot = limite("You've hit your 5-hour limit · resets 7:30pm (Europe/Paris)", '2026-03-04T15:00:00Z')
+  const tard = limite("You've hit your 5-hour limit · resets 7:30pm (Europe/Paris)", '2026-03-04T15:20:00Z')
+  const appels = [mini('2026-03-04T14:00:00Z', 10), mini('2026-03-04T15:10:00Z', 5)]
+  for (const lignes of [[tot, tard], [tard, tot]]) {
+    const l = trouverLimites(lignes, appels)
+    expect(l.length).toBe(1)
+    expect(l[0]!.cout).toBe(10)
+  }
+  expect(trouverLimites([tot], [])[0]!.cout).toBeNull()
+})

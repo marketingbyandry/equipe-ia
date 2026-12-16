@@ -106,11 +106,11 @@ function prochainReset(texte: string, apres: number): number | null {
 export function trouverLimites(lignes: Iterable<string>, appels: Appel[]): Limite[] {
   const vues = new Set<string>()
   const res: Limite[] = []
-  for (const l of lignes) {
-    const j = parse(l)
+  // du plus ancien au plus récent : le premier message d'une fenêtre est le vrai moment du blocage
+  const tries = [...lignes].map(parse).map((j) => ({ j, t: Date.parse(j?.timestamp ?? '') })).filter((x) => !Number.isNaN(x.t)).sort((a, b) => a.t - b.t)
+  for (const { j, t } of tries) {
     const m = j?.message
-    const t = Date.parse(j?.timestamp ?? '')
-    if (j?.type !== 'assistant' || (m?.model !== '<synthetic>' && !j.isApiErrorMessage) || Number.isNaN(t) || !Array.isArray(m?.content)) continue
+    if (j?.type !== 'assistant' || (m?.model !== '<synthetic>' && !j.isApiErrorMessage) || !Array.isArray(m?.content)) continue
     for (const b of m.content as { type?: string; text?: string }[]) {
       const r = b.type === 'text' ? /^\s*You've hit your (.+?) limit · resets (.+)$/.exec(b.text ?? '') : null
       if (!r) continue
@@ -122,7 +122,8 @@ export function trouverLimites(lignes: Iterable<string>, appels: Appel[]): Limit
       vues.add(cleDedup)
       const duree = genre === '5h' ? CINQ_H : SEPT_J
       const debut = genre === 'autre' || reset === null ? null : reset - duree
-      const cout = debut === null ? null : appels.filter((a) => a.t >= debut && a.t <= t).reduce((s, a) => s + a.cout, 0)
+      const dedans = debut === null ? [] : appels.filter((a) => a.t >= debut && a.t <= t)
+      const cout = dedans.length ? dedans.reduce((s, a) => s + a.cout, 0) : null // aucun appel retrouvé : pas de données, et non 0 $
       res.push({ genre, libelle: genre === '5h' ? '5-hour' : libelle, t, reset, debut, cout })
     }
   }
