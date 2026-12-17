@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Catalogue des skills pour `equipe-ia:trouve` : chaque skill et commande installés, description mot pour mot et chemin,
-rangés par employé propriétaire (champ `outils` des fiches du vault), puis « Sans propriétaire ».
+rangés par employé propriétaire (champs `outils` et `reserve` des fiches du vault), puis « Socle commun », puis « Sans propriétaire ».
+`reserve` : skills rangés chez l'employé sans être dans sa boîte ; seul ce script les lit, par nom exact.
 
 usage : python3 -I scripts/catalogue.py [--vault <dossier>] [--sortie <fichier>]
 Défauts : vault ~/Documents/Obsidian Vault, sortie ~/.claude/equipe-ia/catalogue.md.
@@ -88,15 +89,31 @@ for racine in sorted(glob.glob(H('~/Library/Application Support/Claude/local-age
         rel = os.path.relpath(p, racine + '/commands')[:-3].replace(os.sep, ':')
         ajouter(f'{plugin}:{rel}', p, plugin)
 
-# Propriétaires : motifs `outils` des fiches (un nom sans `:` vaut aussi `<plugin>:<nom>`, comme dans le mod).
-fiches = {}
+# Propriétaires : motifs `outils` des fiches (un nom sans `:` vaut aussi `<plugin>:<nom>`, comme dans le mod) et noms exacts de `reserve`.
+def liste(fm, nom):
+    m = re.search(rf'^{nom}:\s*\[(.*?)\]\s*$', fm, re.M | re.S)
+    if m:
+        return [x.strip().strip('"\'') for x in m.group(1).split(',') if x.strip()]
+    m = re.search(rf'^{nom}:[ \t]*\n((?:[ \t]+-[ \t]+.*(?:\n|\Z))+)', fm, re.M)  # liste à tirets
+    return [l.strip()[1:].strip().strip('"\'') for l in m.group(1).splitlines()] if m else None
+
+
+fiches, reserves = {}, {}
 for p in sorted(glob.glob(os.path.join(args.vault, 'Agents HQ', 'Équipe', '*.md'))):
     fm = frontmatter(p)
-    if fm is None:
+    outils = liste(fm, 'outils') if fm is not None else None
+    if outils is None:
         continue
-    m = re.search(r'^outils:\s*\[(.*?)\]\s*$', fm, re.M | re.S)
-    if m:
-        fiches[os.path.basename(p)[:-3]] = [x.strip().strip('"\'') for x in m.group(1).split(',') if x.strip()]
+    employe = os.path.basename(p)[:-3]
+    fiches[employe] = outils
+    reserves[employe] = {x.lower() for x in liste(fm, 'reserve') or []}
+
+# Socle : lu dans src/filtrage.ts, sa seule définition. using-superpowers s'y ajoute : le plugin superpowers le charge à chaque démarrage.
+source = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'filtrage.ts'), encoding='utf-8').read()
+m = re.search(r'export const SOCLE\b.*?outils:\s*\[(.*?)\]', source, re.S)
+if not m:
+    raise SystemExit('SOCLE introuvable dans src/filtrage.ts : catalogue laissé tel quel.')
+SOCLE = re.findall(r"'([^']+)'", m.group(1)) + ['superpowers:using-superpowers']
 
 
 def correspond(motif, nom):
@@ -107,12 +124,14 @@ def correspond(motif, nom):
 
 
 sections = {e: [] for e in fiches}
-orphelins = []
+socle, orphelins = [], []
 for nom in sorted(entrees, key=str.lower):
-    proprietaires = [e for e, motifs in fiches.items() if any(correspond(m, nom) for m in motifs)]
+    proprietaires = [e for e, motifs in fiches.items() if nom.lower() in reserves[e] or any(correspond(m, nom) for m in motifs)]
     for e in proprietaires:
         sections[e].append(nom)
-    if not proprietaires:
+    if any(fnmatch.fnmatchcase(nom.lower(), s.lower()) for s in SOCLE):
+        socle.append(nom)
+    elif not proprietaires:
         orphelins.append(nom)
 
 ligne = lambda n: f'- {n} — {entrees[n][0]} — `{entrees[n][1].replace(H("~"), "~")}`'
@@ -125,6 +144,7 @@ morceaux = [
 for e in sorted(sections):
     if sections[e]:
         morceaux += ['', f'## {e}', ''] + [ligne(n) for n in sections[e]]
+morceaux += ['', '## Socle commun', ''] + [ligne(n) for n in socle]
 morceaux += ['', '## Sans propriétaire', ''] + [ligne(n) for n in orphelins]
 
 os.makedirs(os.path.dirname(args.sortie), exist_ok=True)
