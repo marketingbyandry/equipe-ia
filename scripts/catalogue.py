@@ -92,7 +92,10 @@ for racine in sorted(glob.glob(H('~/Library/Application Support/Claude/local-age
 # Propriétaires : motifs `outils` des fiches (un nom sans `:` vaut aussi `<plugin>:<nom>`, comme dans le mod) et noms exacts de `reserve`.
 def liste(fm, nom):
     m = re.search(rf'^{nom}:\s*\[(.*?)\]\s*$', fm, re.M | re.S)
-    return [x.strip().strip('"\'') for x in m.group(1).split(',') if x.strip()] if m else None
+    if m:
+        return [x.strip().strip('"\'') for x in m.group(1).split(',') if x.strip()]
+    m = re.search(rf'^{nom}:[ \t]*\n((?:[ \t]+-[ \t]+.*(?:\n|\Z))+)', fm, re.M)  # liste à tirets
+    return [l.strip()[1:].strip().strip('"\'') for l in m.group(1).splitlines()] if m else None
 
 
 fiches, reserves = {}, {}
