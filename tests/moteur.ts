@@ -59,6 +59,8 @@ export type Moteur = {
   livraisonsMoteur?: string[]
   // Remise du mod refusée : message (`$.prompt.submit` d'un plugin), note (`$.session.append`).
   messageRefuse?: boolean
+  // Millisecondes d'attente d'un message du mod avant d'entrer (ou d'être refusé) : avec `wait: false`, il passe après les outils en cours et l'appel ne se résout qu'à son entrée (index.d.ts:14168-14179).
+  envoiLent?: number
   noteRefusee?: boolean
   // Notes ajoutées par le mod (`$.session.append`).
   notes?: any[]
@@ -168,7 +170,8 @@ export function brancher(on: any): Moteur {
   on('session.repo', () => ({ value: { root: '/p/equipe-ia', remote: 'git@github.com:marketingbyandry/equipe-ia.git', internal: false, name: null } }))
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
-  on('prompt.submit', (_: any, e: any) => {
+  on('prompt.submit', async (_: any, e: any) => {
+    if (m.envoiLent !== undefined && e.origin?.kind === 'plugin') await m.horloge.sleep(m.envoiLent)
     m.prompts.push(e)
     if (m.messageRefuse && e.origin?.kind === 'plugin') return { drop: 'refusé' }
     return { text: e.text, context: e.context }
@@ -229,6 +232,19 @@ export type Vie = string | { answer: string; reason: 'answer' | 'aborted' | 'err
 export const PROVIDER = { plugin: 'equipe-ia', tier: 'user' } as const
 const STATUTS = { answer: 'completed', aborted: 'stopped', error: 'failed' } as const
 
+// Un rapport levé, et livré par le moteur s'il n'est pas consommé. Passé 10 s, le hook est absent : ce que `next` a répondu est livré, quoi que le hook rende ensuite
+// (index.d.ts:7885-7916 ; l'horloge simulée compte, le kit ne lâchant une attente qu'en temps réel, 25029-25031).
+// shortcut: compte aussi les appels `$` du hook, gratuits dans le vrai moteur ; à retirer du compte si un test en joue de plus de 10 s.
+export async function leverRapport(m: Moteur, id: string, text: string, status: 'completed' | 'stopped' | 'failed' = 'completed', type = 'equipe-ia:createur'): Promise<any> {
+  const r = await Promise.race([
+    testDollar.agent.report({ agentId: id, subagentType: type, provider: PROVIDER, status, text }),
+    m.horloge.sleep(10_000).then(() => ({ text })),
+  ])
+  ;(m.rapports ??= []).push(r)
+  if (r.consumed === undefined) (m.livraisonsMoteur ??= []).push(r.text)
+  return r
+}
+
 // Fin d'un run de sous-agent comme le moteur la mène. Essai du 16/12 : ~/.claude/essais/pr19/2026-12-16_170929/debug.log (moteur 2.1.348, mod 0.7.0). Sources :
 // - texte du rapport : le message du hand-back, sinon le texte final, SubagentHandback n'étant pas offert à un appelé (index.d.ts:6364-6365 et 482-486) ;
 // - ordre : agent.report puis turn.complete pour un hand-back (index.d.ts:21903 : la réponse du tour est le rapport revu). Non vérifié en texte simple :
@@ -240,9 +256,7 @@ export async function finirSousAgent(m: Moteur, id: string, type: string, vie: V
   const handback: string | undefined = m.appels.find((a) => a.tool === 'SubagentHandback' && a.agentId === id)?.message
   const rapport = async () => {
     if (m.sansRapport) return
-    const r = await testDollar.agent.report({ agentId: id, subagentType: type, provider: PROVIDER, status: STATUTS[reason], text: handback ?? answer })
-    ;(m.rapports ??= []).push(r)
-    if (r.consumed === undefined) (m.livraisonsMoteur ??= []).push(r.text)
+    await leverRapport(m, id, handback ?? answer, STATUTS[reason], type)
   }
   if (!m.rapportApres) await rapport()
   await testDollar.turn.complete({ answer: handback ?? answer, durationMs: 1, isAborted: reason === 'aborted', turnId: 't', reason, agentId: id })

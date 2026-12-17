@@ -15,8 +15,10 @@ import { aujourdhui, attendreRendu, ecrireOuFile, employe, fsDe, proc, rafraichi
 import type { Dollar } from './actions'
 
 export const OUTIL = 'mcp__equipe-ia__demander_a'
-// Le hook d'un outil a 10 s de son propre temps : il n'attend le rendu que 5 s, le mod le remet ensuite dans le fil (remettre).
+// Un hook a 10 s de son propre temps, et l'attente d'une promesse nourrie par un autre hook y compte (index.d.ts:7885-7916) ; au-delà il est absent.
+// Ici : 5 s d'attente au plus, et 3 s de plus à demander_a pour une fin déjà en route.
 const ATTENTE_MS = 5000
+const RALLONGE_MS = 3000
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
@@ -54,6 +56,18 @@ const rapports = new Map<string, { texte: string; avertissement?: string; handba
 // Remise faite sans rapport pris : son issue (remise faite ou ratée), attendue par le premier rapport qui suit, celui du même run, même en retard après une reprise.
 const remises = new Map<string, Promise<boolean>>()
 const CONSOMME = { consumed: 'equipe-ia : rendu remis par le mod' } as const
+
+async function patienter<T>($: Dollar, promesse: Promise<T>, ms: number): Promise<T | 'pas-encore'> {
+  let minuteur: { cancel: () => void } | undefined
+  const limite = new Promise<'pas-encore'>((ok) => {
+    minuteur = $.clock.after(ms, () => ok('pas-encore'))
+  })
+  try {
+    return await Promise.race([promesse, limite])
+  } finally {
+    minuteur?.cancel()
+  }
+}
 
 const plafond = ($: Dollar, agentId: string) => $.clock.after(PLAFOND_MS, () => void finirAppel($, agentId, { statut: 'stopped', texte: '', cause: 'plafond' }))
 
@@ -212,13 +226,19 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
     if (!proc.agents.has(e.agentId)) return next(e)
     const r = await next(e)
     const handback = handbacks.delete(e.agentId)
-    // Rapport venu après la remise de son run : consommé une fois si elle est faite ; sinon (message et note refusés) laissé au moteur, dernier recours.
+    // Rapport venu après la remise de son run : consommé une fois si elle est faite ou encore en envoi à l'échéance (le message n'entre qu'après les outils en cours,
+    // index.d.ts:14168-14179 ; le mod reste seul livreur) ; si elle a raté avant (message et note refusés), laissé au moteur, dernier recours.
     const remise = remises.get(e.agentId)
     if (remise !== undefined) {
       remises.delete(e.agentId)
-      if (!(await remise)) return r
       // Appel repris entre-temps : si le run remis n'a levé aucun rapport (run tenu, non vérifié), celui-ci est du nouveau run ; une fin sans texte le reprend.
-      if (suivis.has(e.agentId)) rapports.set(e.agentId, { texte: r.text ?? e.text, handback: false, secours: true })
+      // Posé avant l'attente : le rapport du nouveau run, s'il arrive pendant elle, le remplace.
+      const secours = { texte: r.text ?? e.text, handback: false, secours: true } as const
+      if (suivis.has(e.agentId)) rapports.set(e.agentId, secours)
+      if (!(await patienter($, remise, ATTENTE_MS))) {
+        if (rapports.get(e.agentId) === secours) rapports.delete(e.agentId)
+        return r
+      }
       // La remise est partie avant la revue : son avertissement suit, dans une note.
       if (r.warning) await note($, `Avertissement de la revue sur le rendu de ${employe(proc.agents.get(e.agentId)!)?.nom ?? e.agentId} : ${r.warning}`).catch(() => undefined)
       return CONSOMME
@@ -228,8 +248,8 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
       // Pris avant la remise, que la fin de l'appel fera (turn.complete, plafond, arrêt) : le moteur refuse prompt.submit depuis ce hook (non vérifié
       // dans index.d.ts ni dans un journal ; message du moteur 2.1.350 : « submit from a later event (turn.complete) »).
       rapports.set(e.agentId, { texte: r.text ?? e.text, avertissement: r.warning, handback })
-      // Hand-back que demander_a attend encore : le résultat de l'outil le porte tout de suite.
-      if (handback && !s.detache) await finirAppel($, e.agentId, { statut: e.status, texte: '' })
+      // Hand-back que demander_a attend encore : le résultat de l'outil le porte tout de suite. Pas attendu ici : la file du journal, nourrie par d'autres hooks, compterait dans les 10 s.
+      if (handback && !s.detache) void finirAppel($, e.agentId, { statut: e.status, texte: '' }).catch((err) => $.ui.log(`equipe-ia: agent.report ${String(err)}`, { to: 'debug' }))
       return CONSOMME
     }
     // Ni remise ni appel suivi : laissé au moteur, dernier recours.
@@ -288,20 +308,15 @@ export function enregistrerCommande(on: Parameters<Register>[0]): void {
         proc.arrivees.delete(agent)
         await finirAppel($, agent, deja)
       }
-      let attenteCourte: { cancel: () => void } | undefined
-      const patience = new Promise<'pas-encore'>((ok) => {
-        attenteCourte = $.clock.after(ATTENTE_MS, () => ok('pas-encore'))
-      })
       const rendu = attendreRendu(agent)
-      let sortie = await Promise.race([rendu, patience])
-      attenteCourte?.cancel()
-      // Passé 5 s, l'appel qui court se détache : le mod remettra sa fin dans le fil. Une fin déjà en route (suivi retiré) est attendue et rendue ici.
-      if (sortie === 'pas-encore' && suivis.has(agent)) {
+      let sortie = await patienter($, rendu, ATTENTE_MS)
+      // Passé 5 s, l'appel se détache : le mod remettra sa fin dans le fil. Une fin déjà en route (suivi retiré) a 3 s de plus pour être rendue ici.
+      if (sortie === 'pas-encore' && !suivis.has(agent)) sortie = await patienter($, rendu, RALLONGE_MS)
+      if (sortie === 'pas-encore') {
         suivi.detache = true
         proc.attentes.delete(agent)
         return { result: `${appele.nom} travaille encore : son rendu arrive dans ce fil dès qu'il est prêt (attends-le sans le redemander, puis finalise).` }
       }
-      if (sortie === 'pas-encore') sortie = await rendu
       proc.attentes.delete(agent)
       proc.arrivees.delete(agent)
       if (sortie === null) return { result: `${appele.nom} n'a pas rendu à temps, finalise sans ou relance.` }

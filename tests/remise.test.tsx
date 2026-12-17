@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { PLAFOND_MS } from '../src/commande'
-import { PROVIDER, brancher, demanderA, demarrer, dire, finirSousAgent, note, reponse, reveillerSousAgent } from './moteur'
+import { PROVIDER, brancher, demanderA, demarrer, dire, finirSousAgent, leverRapport, note, reponse, reveillerSousAgent } from './moteur'
 
 // Remise du rendu d'un employé appelé dans le fil principal (0.8.1) : une fois exactement, par le mod seul, jamais prise pour un message d'Antoine.
 const RENDU = 'Palette : #111, #eee. Logo : logo.svg\nbilan:: palette et logo faits | reste: rien'
@@ -116,7 +116,7 @@ test('fin en route à 5 s pile (hand-back, outil resté offert) : le résultat d
   let fini = false
   m.surSpawn = async (id) => {
     await handBack($, id)
-    m.lenteur = async (chemin) => (chemin === note('Créateur') ? m.horloge.sleep(10_000) : undefined)
+    m.lenteur = async (chemin) => (chemin === note('Créateur') ? m.horloge.sleep(2000) : undefined)
     fini = true
     return ''
   }
@@ -133,6 +133,29 @@ test('fin en route à 5 s pile (hand-back, outil resté offert) : le résultat d
   expect(m.livraisonsMoteur ?? []).toHaveLength(0)
   expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed outil'])
 })
+
+// Le hook de l'outil a 10 s de son propre temps : s'il attendait plus, il serait absent et la fin, confiée à un appel mort, serait perdue.
+for (const handback of [false, true]) {
+  test(`fin en route depuis plus de 8 s (${handback ? 'hand-back' : 'texte simple'}) : l’outil rend la main, le mod remet le rendu dans le fil, une seule fois`, async ($, on) => {
+    const m = brancher(on)
+    m.surSpawn = async (id) => {
+      if (handback) await handBack($, id)
+      m.lenteur = async (chemin) => (chemin === note('Créateur') ? m.horloge.sleep(10_000) : undefined)
+      return handback ? '' : RENDU
+    }
+    await demarrer($)
+    await dire($, '@builder travaille')
+    let r: any
+    const appel = demanderA($, { employe: 'createur', demande: 'palette' }).then((x) => (r = x))
+    await m.horloge.advance(9000)
+    expect(r?.text ?? r?.result).toContain('Créateur travaille encore')
+    await m.horloge.advance(60_000)
+    await appel
+    expect(textes(m)).toEqual([TETE + RENDU])
+    expect(m.livraisonsMoteur ?? []).toHaveLength(0)
+    expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed message'])
+  })
+}
 
 test('échec après 5 s : un seul message, avec ce qui était écrit et l’endroit du travail partiel, sans ligne de rendu', async ($, on) => {
   const { m, finir } = await appelDetache($, on)
@@ -197,6 +220,109 @@ test('remise impossible (message puis note refusés) au plafond : le rapport de 
   await finirSousAgent(m, 'ag1', 'equipe-ia:createur', { answer: 'moitié', reason: 'aborted' })
   expect(m.rapports![0].consumed).toBeUndefined()
   expect(m.rapports![0].text).toBe('moitié')
+})
+
+// Envoi lent : un Bash de 2 min court dans la conversation principale, le message du mod n'entre qu'après lui (index.d.ts:14168-14179).
+// Le hook agent.report ne peut pas l'attendre plus de 10 s (index.d.ts:7885-7916) : absent, il laisserait le moteur livrer, puis le message entrerait.
+const BASH_MS = 120_000
+const livraisons = (m: any): string[] => [...textes(m), ...notes(m), ...(m.livraisonsMoteur ?? [])]
+
+// Remise en cours d'envoi (plafond, ou fin normale sans rapport encore), puis le rapport du run, levé pendant l'outil long.
+async function rapportPendantEnvoi($: any, on: any, cas: 'plafond' | 'fin normale', preparer: (m: any) => void = () => undefined) {
+  const { m, finir } = await appelDetache($, on, (m) => {
+    m.envoiLent = BASH_MS
+    m.sansRapport = true
+    preparer(m)
+  })
+  if (cas === 'plafond') await m.horloge.set(PLAFOND_MS)
+  else await finir(RENDU)
+  expect(livraisons(m)).toHaveLength(0)
+  const rapport = leverRapport(m, 'ag1', RENDU, cas === 'plafond' ? 'stopped' : 'completed')
+  return { m, rapport }
+}
+
+for (const cas of ['plafond', 'fin normale'] as const) {
+  test(`${cas} pendant un outil de 2 min du fil principal : le rapport levé pendant l’envoi est consommé, une seule livraison`, async ($, on) => {
+    const { m, rapport } = await rapportPendantEnvoi($, on, cas)
+    await m.horloge.advance(BASH_MS)
+    await rapport
+    expect(livraisons(m)).toHaveLength(1)
+    expect(textes(m)).toHaveLength(1)
+    expect(m.rapports![0].consumed).toBeDefined()
+    expect(remises(m)).toEqual([`equipe-ia: remise ag1 ${cas === 'plafond' ? 'stopped:plafond' : 'completed'} message`])
+  })
+}
+
+test('envoi lent puis refusé, rapport déjà consommé : le repli sur la note joue, une seule livraison', async ($, on) => {
+  const { m, rapport } = await rapportPendantEnvoi($, on, 'fin normale', (m) => (m.messageRefuse = true))
+  await m.horloge.advance(BASH_MS)
+  expect((await rapport).consumed).toBeDefined()
+  expect(notes(m)).toEqual([TETE + RENDU])
+  expect(m.livraisonsMoteur ?? []).toHaveLength(0)
+  expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed repli'])
+})
+
+// Limite connue : le rapport est déjà consommé quand message et note échouent ; seules la ligne « ratee » et le journal du sous-agent restent.
+test('envoi lent puis message et note refusés, rapport déjà consommé : perdu, la trace « ratee » reste', async ($, on) => {
+  const { m, rapport } = await rapportPendantEnvoi($, on, 'fin normale', (m) => (m.messageRefuse = m.noteRefusee = true))
+  await m.horloge.advance(BASH_MS)
+  expect((await rapport).consumed).toBeDefined()
+  expect(m.livraisonsMoteur ?? []).toHaveLength(0)
+  expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed ratee'])
+})
+
+test('envoi refusé en 3 s, note aussi, pendant l’attente du rapport : laissé au moteur', async ($, on) => {
+  const { m, rapport } = await rapportPendantEnvoi($, on, 'fin normale', (m) => {
+    m.envoiLent = 3000
+    m.messageRefuse = m.noteRefusee = true
+  })
+  await m.horloge.advance(3000)
+  expect((await rapport).consumed).toBeUndefined()
+  expect(m.livraisonsMoteur).toEqual([RENDU])
+  expect(remises(m)).toEqual(['equipe-ia: remise ag1 completed ratee'])
+})
+
+test('envoi lent : l’avertissement de la revue est remis une fois', async ($, on) => {
+  const { m, rapport } = await rapportPendantEnvoi($, on, 'fin normale', (m) => (m.avertissement = AVERTISSEMENT))
+  await m.horloge.advance(BASH_MS)
+  await rapport
+  expect(livraisons(m).join('\n').split(AVERTISSEMENT)).toHaveLength(2)
+  expect(livraisons(m).join('\n').split(RENDU)).toHaveLength(2)
+})
+
+// Run 1 remis sans rapport, envoi encore en cours, puis réveil du run 2 : un rapport arrive pendant cette attente.
+async function repriseEnvoiLent($: any, on: any) {
+  const { m, finir } = await appelDetache($, on, (m) => {
+    m.envoiLent = BASH_MS
+    m.sansRapport = true
+  })
+  await finir(PROVISOIRE)
+  await $.turn.start({ text: 'Travail en arrière-plan terminé.', turnId: 't2', agentId: 'ag1' })
+  return m
+}
+
+test('envoi lent, appel repris sans turn.complete : le secours survit, le plafond remet son texte une fois', async ($, on) => {
+  const m = await repriseEnvoiLent($, on)
+  const rapport = leverRapport(m, 'ag1', RENDU)
+  await m.horloge.advance(BASH_MS)
+  expect((await rapport).consumed).toBeDefined()
+  await m.horloge.advance(PLAFOND_MS + BASH_MS)
+  expect(livraisons(m)).toHaveLength(2)
+  expect(livraisons(m).join('\n').split(RENDU)).toHaveLength(2)
+})
+
+test('envoi lent, rapport du run 2 arrivé pendant l’attente de celui du run 1 : il n’est pas écrasé, son avertissement est remis', async ($, on) => {
+  const m = await repriseEnvoiLent($, on)
+  const rapport1 = leverRapport(m, 'ag1', PROVISOIRE)
+  await m.horloge.advance(1000)
+  m.avertissement = AVERTISSEMENT
+  expect((await leverRapport(m, 'ag1', RENDU)).consumed).toBeDefined()
+  await m.horloge.advance(BASH_MS)
+  await rapport1
+  const fin = finirSousAgent(m, 'ag1', 'equipe-ia:createur', RENDU)
+  await m.horloge.advance(BASH_MS)
+  await fin
+  expect(livraisons(m)).toEqual([TETE + PROVISOIRE, `${TETE}${AVERTISSEMENT}\n\n${RENDU}`])
 })
 
 test('message refusé : repli sur une note, une seule remise', async ($, on) => {
