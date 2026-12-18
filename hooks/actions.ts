@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Boite, Combo, Demande } from '../types'
 import { REFUS_ENFANT_APPELE, REFUS_NON_IDENTIFIE } from '../src/commande'
+import type { Fin } from '../src/commande'
 import { COMBINAISONS, EMPLOYES } from '../src/equipe'
 import { VIDE } from '../src/etat'
 import { ligneSession } from '../src/journal'
@@ -55,20 +56,12 @@ export const proc = {
   releve: false,
   // Option `vault` du mod, posée par register (relue par l'initialisation, y compris après un rechargement).
   vaultOption: '~/Documents/Obsidian Vault',
-  // Rendus attendus (par id de sous-agent), et rendus arrivés avant l'attente.
-  attentes: new Map<string, (rendu: string | null) => void>(),
-  arrivees: new Map<string, string | null>(),
+  // Fins attendues par demander_a (par id de sous-agent ; null : attente purgée), et fins arrivées avant l'attente.
+  attentes: new Map<string, (fin: Fin | null) => void>(),
+  arrivees: new Map<string, Fin>(),
 }
 
-// Au turn.complete d'un sous-agent : réveille demander_a qui l'attend, ou garde le rendu s'il arrive avant l'attente (seulement si un appel est en cours).
-// `null` : le délai est dépassé ou le tour est interrompu.
-export function livrerRendu(agentId: string, rendu: string | null): void {
-  const attente = proc.attentes.get(agentId)
-  if (attente) attente(rendu)
-  else if (proc.appeles.size > 0) proc.arrivees.set(agentId, rendu)
-}
-
-export function attendreRendu(agentId: string): Promise<string | null> {
+export function attendreRendu(agentId: string): Promise<Fin | null> {
   const deja = proc.arrivees.get(agentId)
   if (deja !== undefined) return Promise.resolve(deja)
   return new Promise((ok) => proc.attentes.set(agentId, ok))

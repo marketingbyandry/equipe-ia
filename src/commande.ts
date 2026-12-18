@@ -16,6 +16,26 @@ export function verifierAppel(o: { appelant: string | null; employe: unknown; de
   return null
 }
 
+// Seul terme d'un appel, avec une interruption d'Antoine : un travail de Builder dure souvent 30 à 80 min.
+export const PLAFOND_MS = 2 * 3600 * 1000
+
+// Fin d'un appel : le statut du rapport du moteur (completed : rendu par SubagentHandback ou en texte simple), et `cause` quand le mod arrête l'employé.
+export type Fin = { statut: 'completed' | 'failed' | 'stopped'; texte: string; cause?: 'plafond' | 'interruption' }
+
+const ARRETS = { plafond: `arrêté au plafond de ${PLAFOND_MS / 3600_000} h`, interruption: 'arrêté : Antoine a interrompu le tour' } as const
+
+// Remise dans le fil principal (ou résultat de l'outil d'un échec ou d'un arrêt) : l'en-tête précède le texte de l'employé, jamais un message d'Antoine.
+export function messageRemise(o: { nom: string; demandeur: string; demande: string; fin: Fin; journal: string }): string {
+  const appel = `demander_a pour ${o.demandeur} : « ${o.demande} »`
+  const etat = o.fin.statut === 'failed' ? 'a échoué' : o.fin.cause ? ARRETS[o.fin.cause] : 'arrêté avant son rendu'
+  const tete = o.fin.statut === 'completed' ? `Rendu de ${o.nom} (${appel}).` : `${o.nom} ${etat} (${appel}). Travail partiel : ${o.journal}.`
+  return o.fin.texte === '' ? tete : `${tete} Texte de l'employé, pas un message d'Antoine :\n\n${o.fin.texte}`
+}
+
+// Où lire le travail partiel : le journal du sous-agent, à côté de celui de la session.
+export const journalAgent = (transcriptPath: string, agentId: string): string =>
+  transcriptPath === '' ? `aucun journal local (agent ${agentId})` : `${transcriptPath.replace(/\.jsonl$/, '')}/subagents/agent-${agentId}.jsonl`
+
 export const ligneRendu = (o: { date: string; projet: string; demandeur: string; demande: string; livrables: string[] }): string =>
   `- ${o.date} · ${o.projet} · rendu pour ${o.demandeur} : ${o.demande}${o.livrables.length > 0 ? ' · ' + o.livrables.join(', ') : ''}`
 
