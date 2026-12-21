@@ -34,7 +34,7 @@ export type Moteur = {
   refus?: boolean
   // L'outil s'exécute et échoue.
   erreur?: boolean
-  // Fait attendre la lecture d'un dossier ou d'un fichier.
+  // Fait attendre la lecture d'un dossier ou d'un fichier, et l'écriture d'un fichier (une fin d'appel reste en route pendant que l'horloge avance).
   lenteur?: (chemin: string) => Promise<void>
   // Millisecondes que coûte chaque lecture de l'heure (`clock.now`) : un calcul long, sans attendre pour de vrai.
   tic: number
@@ -48,7 +48,22 @@ export type Moteur = {
   liens: Map<string, string>
   // Sous-agents lancés par le mod ; `surSpawn` joue leur vie (appels d'outils, réponse finale) une fois l'id rendu.
   spawns: any[]
-  surSpawn?: (id: string, spawn: any) => Promise<string | void> | string | void
+  surSpawn?: (id: string, spawn: any) => Promise<Vie | void> | Vie | void
+  // Fin d'un run de sous-agent : le moteur ne lève pas agent.report (non vérifié : le run tenu par un travail en arrière-plan, index.d.ts:919), ou le lève après turn.complete (voir finirSousAgent).
+  sansRapport?: boolean
+  rapportApres?: boolean
+  // Avertissement de la revue d'auto mode sur les rapports (index.d.ts:509).
+  avertissement?: string
+  // Réponses des hooks à agent.report, et rapports non consommés, que le moteur livrerait (voir finirSousAgent).
+  rapports?: any[]
+  livraisonsMoteur?: string[]
+  // Remise du mod refusée : message (`$.prompt.submit` d'un plugin), note (`$.session.append`).
+  messageRefuse?: boolean
+  // Millisecondes d'attente d'un message du mod avant d'entrer (ou d'être refusé) : avec `wait: false`, il passe après les outils en cours et l'appel ne se résout qu'à son entrée (index.d.ts:14168-14179).
+  envoiLent?: number
+  noteRefusee?: boolean
+  // Notes ajoutées par le mod (`$.session.append`).
+  notes?: any[]
   agents: any[]
   agentsEnPanne?: boolean
   // Lectures de la liste des agents (`agent.list`).
@@ -92,7 +107,8 @@ export function brancher(on: any): Moteur {
     }
     return { value: { kind: 'file', size: m.disque[e.path]!.length, mtimeMs: 0, isLink: false, version: version(e.path), ...(e.resolve ? { realPath: m.liens.get(e.path) ?? e.path } : {}) } }
   })
-  on('fs.write', (_: any, e: any) => {
+  on('fs.write', async (_: any, e: any) => {
+    await m.lenteur?.(e.path)
     m.avant?.(e.path)
     if ([...m.echecs].some((x) => e.path.includes(x))) throw new Error('EACCES')
     if (e.ifVersion !== undefined && version(e.path) !== e.ifVersion) return { value: { isSet: false, version: version(e.path) } }
@@ -154,8 +170,10 @@ export function brancher(on: any): Moteur {
   on('session.repo', () => ({ value: { root: '/p/equipe-ia', remote: 'git@github.com:marketingbyandry/equipe-ia.git', internal: false, name: null } }))
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
-  on('prompt.submit', (_: any, e: any) => {
+  on('prompt.submit', async (_: any, e: any) => {
+    if (m.envoiLent !== undefined && e.origin?.kind === 'plugin') await m.horloge.sleep(m.envoiLent)
     m.prompts.push(e)
+    if (m.messageRefuse && e.origin?.kind === 'plugin') return { drop: 'refusé' }
     return { text: e.text, context: e.context }
   })
   on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'shared' }] }))
@@ -184,11 +202,15 @@ export function brancher(on: any): Moteur {
     m.spawns.push(e)
     const id = 'ag' + m.spawns.length
     m.agents.push({ id, description: e.description, type: e.subagent_type, status: 'running', spawnedBy: 'equipe-ia', kind: 'local_agent' })
-    setTimeout(async () => {
-      const answer = (await m.surSpawn?.(id, e)) ?? ''
-      await testDollar.turn.complete({ answer, durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', agentId: id })
-    }, 0)
+    setTimeout(async () => finirSousAgent(m, id, e.subagent_type, (await m.surSpawn?.(id, e)) ?? ''), 0)
     return { model: 'sonnet', agentId: id }
+  })
+  on('agent.report', (_: any, e: any) => ({ text: e.text, review: m.avertissement ? 'flagged' : 'off', ...(m.avertissement ? { warning: m.avertissement } : {}) }))
+  on('session.info', () => ({ value: { transcriptPath: '/t/s1.jsonl' } }))
+  on('session.append', (_: any, e: any, next: any) => {
+    if (m.noteRefusee) return { deny: 'refusé' }
+    ;(m.notes ??= []).push(e)
+    return next(e)
   })
   on('tool.offer', () => ({ isOffered: true }))
   on('agent.offer', () => ({ isOffered: true }))
@@ -198,11 +220,55 @@ export function brancher(on: any): Moteur {
     return { value: undefined }
   })
   on('turn.complete', () => ({ text: '' }))
+  on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
   on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
   return m
 }
 
 let testDollar: any
+
+// Vie d'un sous-agent : son texte final, ou la fin d'un run interrompu (`aborted`) ou en échec (`error`).
+export type Vie = string | { answer: string; reason: 'answer' | 'aborted' | 'error' }
+export const PROVIDER = { plugin: 'equipe-ia', tier: 'user' } as const
+const STATUTS = { answer: 'completed', aborted: 'stopped', error: 'failed' } as const
+
+// Un rapport levé, et livré par le moteur s'il n'est pas consommé. Passé 10 s, le hook est absent : ce que `next` a répondu est livré, quoi que le hook rende ensuite
+// (index.d.ts:7885-7916 ; l'horloge simulée compte, le kit ne lâchant une attente qu'en temps réel, 25029-25031).
+// shortcut: compte aussi les appels `$` du hook, gratuits dans le vrai moteur ; à retirer du compte si un test en joue de plus de 10 s.
+export async function leverRapport(m: Moteur, id: string, text: string, status: 'completed' | 'stopped' | 'failed' = 'completed', type = 'equipe-ia:createur'): Promise<any> {
+  const r = await Promise.race([
+    testDollar.agent.report({ agentId: id, subagentType: type, provider: PROVIDER, status, text }),
+    m.horloge.sleep(10_000).then(() => ({ text })),
+  ])
+  ;(m.rapports ??= []).push(r)
+  if (r.consumed === undefined) (m.livraisonsMoteur ??= []).push(r.text)
+  return r
+}
+
+// Fin d'un run de sous-agent comme le moteur la mène. Essai du 16/12 : ~/.claude/essais/pr19/2026-12-16_170929/debug.log (moteur 2.1.348, mod 0.7.0). Sources :
+// - texte du rapport : le message du hand-back, sinon le texte final, SubagentHandback n'étant pas offert à un appelé (index.d.ts:6364-6365 et 482-486) ;
+// - ordre : agent.report puis turn.complete pour un hand-back (index.d.ts:21903 : la réponse du tour est le rapport revu). Non vérifié en texte simple :
+//   dans l'essai du 16/12 (lignes 1671-1675), le turn.complete du Créateur part dès agent_completion, avant enqueueAgentNotification ; `rapportApres` joue cet ordre ;
+// - livraison : un rapport non consommé est livré (index.d.ts:6146-6150), noté dans `livraisonsMoteur` ; le vrai moteur a pourtant sauté celui du Créateur
+//   (même essai, ligne 1672 : « skipped … reason=already-notified ») : laisser un rapport au moteur peut le perdre.
+export async function finirSousAgent(m: Moteur, id: string, type: string, vie: Vie): Promise<void> {
+  const { answer, reason } = typeof vie === 'string' ? { answer: vie, reason: 'answer' as const } : vie
+  const handback: string | undefined = m.appels.find((a) => a.tool === 'SubagentHandback' && a.agentId === id)?.message
+  const rapport = async () => {
+    if (m.sansRapport) return
+    await leverRapport(m, id, handback ?? answer, STATUTS[reason], type)
+  }
+  if (!m.rapportApres) await rapport()
+  await testDollar.turn.complete({ answer: handback ?? answer, durationMs: 1, isAborted: reason === 'aborted', turnId: 't', reason, agentId: id })
+  if (m.rapportApres) await rapport()
+}
+
+// Nouveau run d'un sous-agent fini, réveillé par un message (la fin d'un travail en arrière-plan) : son turn.start, puis sa fin (index.d.ts:22014 et 22027).
+export async function reveillerSousAgent(m: Moteur, id: string, type: string, vie: Vie): Promise<void> {
+  await testDollar.turn.start({ text: 'Travail en arrière-plan terminé.', turnId: 't2', agentId: id })
+  await finirSousAgent(m, id, type, vie)
+}
+
 export const demarrer = ($: any) => ((testDollar = $), $.session.start({ cwd: '/p/equipe-ia', surface: 'terminal', isInteractive: true }))
 export const dire = ($: any, text: string) => $.prompt.submit({ text, origin, wait: false })
 export const fin = ($: any) => $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })

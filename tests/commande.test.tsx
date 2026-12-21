@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { PLAFOND_MS } from '../src/commande'
 import { EMPLOYES } from '../src/equipe'
 import { OUTIL, brancher, composer, demanderA, demarrer, dire, fiche, note, reponse } from './moteur'
 
@@ -275,6 +276,9 @@ test('rendu lent : l’outil rend la main après 5 s, le rendu arrive plus tard 
   expect(r.text ?? r.result).toContain('Créateur travaille encore')
   expect(await textes()).toContain('en cours : Créateur → pour Builder')
   expect(m.disque[note('Créateur')]).not.toContain('rendu pour')
+  // La fin du tour principal ne retire pas la ligne d'un appel encore en cours.
+  await reponse($, 'le Créateur travaille, je te préviens')
+  expect(await textes()).toContain('en cours : Créateur → pour Builder')
   finir(RENDU)
   await m.horloge.settle()
   expect(await textes()).not.toContain('en cours')
@@ -282,7 +286,7 @@ test('rendu lent : l’outil rend la main après 5 s, le rendu arrive plus tard 
   await ui.unmount()
 })
 
-test('rendu qui n’arrive pas en 10 min : ligne retirée, arrêt tenté, tout refusé à l’agent', async ($, on) => {
+test('rendu qui n’arrive pas avant le plafond (2 h) : ligne retirée, arrêt tenté, tout refusé à l’agent', async ($, on) => {
   const m = brancher(on)
   m.surSpawn = () => new Promise<string>(() => undefined)
   await demarrer($)
@@ -292,7 +296,7 @@ test('rendu qui n’arrive pas en 10 min : ligne retirée, arrêt tenté, tout r
   const appel = demanderA($, { employe: 'createur', demande: 'palette' })
   await m.horloge.advance(5001)
   await appel
-  await m.horloge.advance(10 * 60 * 1000)
+  await m.horloge.advance(PLAFOND_MS)
   expect(await textes()).not.toContain('en cours')
   expect(m.appels.some((a: any) => a.tool === 'TaskStop' && a.task_id === 'ag1')).toBe(true)
   expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: 'ag1' })).deny).toContain('plus attendu')
@@ -329,7 +333,7 @@ test('deux appels parallèles au même employé, demandes au même début : chac
   expect(new Set(m.spawns.map((s: any) => s.description)).size).toBe(2)
 })
 
-test('délai dépassé : l’agent reste appelé, tout lui est refusé', async ($, on) => {
+test('plafond atteint : l’agent reste appelé, tout lui est refusé', async ($, on) => {
   const m = brancher(on)
   m.surSpawn = () => new Promise<string>(() => undefined)
   await demarrer($)
@@ -337,7 +341,7 @@ test('délai dépassé : l’agent reste appelé, tout lui est refusé', async (
   const appel = demanderA($, { employe: 'createur', demande: 'palette' })
   await m.horloge.advance(5001)
   await appel
-  await m.horloge.advance(10 * 60 * 1000)
+  await m.horloge.advance(PLAFOND_MS)
   expect((await $.tool.call({ tool: 'mcp__buffer__create_post', text: 'x', agentId: 'ag1' })).deny).toContain('plus attendu')
   expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag1' })).deny).toContain('plus attendu')
 })
@@ -509,7 +513,7 @@ test('appelé demande-d-abord (Service client) : envoi refusé avec « ok envoie
   expect(m.appels.filter((a) => a.tool === 'mcp__claude_ai_Gmail__reply')).toHaveLength(1)
 })
 
-test('tour principal interrompu : l’attente est purgée, l’agent arrêté, la ligne « en cours » part', async ($, on) => {
+test('tour principal interrompu avant 5 s : l’agent arrêté, le résultat de l’outil le dit (seul canal), la ligne « en cours » part', async ($, on) => {
   const m = brancher(on)
   m.surSpawn = () => new Promise<string>(() => undefined)
   await demarrer($)
@@ -521,7 +525,9 @@ test('tour principal interrompu : l’attente est purgée, l’agent arrêté, l
   expect(await textes()).toContain('en cours')
   await $.turn.complete({ answer: 'interrompu', durationMs: 1, isAborted: true, turnId: 't', reason: 'answer' })
   const r = await appel
-  expect(r.text ?? r.result).toContain("n'a pas rendu à temps")
+  expect(r.text ?? r.result).toBe('Créateur arrêté : Antoine a interrompu le tour (demander_a pour Builder : « palette »). Travail partiel : /t/s1/subagents/agent-ag1.jsonl.')
+  expect(m.notes ?? []).toHaveLength(0)
+  expect(m.prompts.filter((p: any) => p.origin?.kind === 'plugin')).toHaveLength(0)
   expect(await textes()).not.toContain('en cours')
   expect(m.appels.some((a: any) => a.tool === 'TaskStop')).toBe(true)
   expect((await $.tool.call({ tool: 'Read', file_path: '/x', agentId: 'ag1' })).deny).toContain('plus attendu')
@@ -680,12 +686,12 @@ test('un Explore qui appelle demander_a pendant un appel est refusé (un seul ni
   expect(m.spawns).toHaveLength(3)
 })
 
-test('l’enfant d’un appelé (fork du Veilleur en lecture seule) est refusé pendant l’appel et encore après le délai dépassé', async ($, on) => {
+test('l’enfant d’un appelé (fork du Veilleur en lecture seule) est refusé pendant l’appel et encore après le plafond', async ($, on) => {
   const m = await appelLent($, on, 'builder', 'veilleur', veilleurLectureSeule)
   m.agents.push(explore(), { id: 'ag-fork', description: 'skill en fork', type: 'general-purpose', status: 'running', kind: 'local_agent', parentId: 'ag1' })
   const ecrire = (agentId: string) => $.tool.call({ tool: 'Write', file_path: '/x', content: 'y', agentId })
   expect((await ecrire('ag-fork')).deny).toContain('lancé depuis un employé appelé')
-  await m.horloge.advance(10 * 60 * 1000)
+  await m.horloge.advance(PLAFOND_MS)
   expect((await ecrire('ag-fork')).deny).toContain('lancé depuis un employé appelé')
   expect((await ecrire('ag1')).deny).toContain('plus attendu')
   // Hors appel, un agent lancé par l'outil Agent garde la liberté du titulaire (Builder, autonome).
@@ -792,7 +798,7 @@ test('pendant un appel, un fork de l’appelé qui reprend sa description est re
   expect(v[0]).toContain('lancé depuis un employé appelé')
 })
 
-test('un fork de l’appelé qui reprend sa description reste refusé après le délai dépassé, comme l’appelé', async ($, on) => {
+test('un fork de l’appelé qui reprend sa description reste refusé après le plafond, comme l’appelé', async ($, on) => {
   const m = brancher(on)
   const v: any[] = []
   forkMemeDescription(m, $, v, () => new Promise<string>(() => undefined))
@@ -801,7 +807,7 @@ test('un fork de l’appelé qui reprend sa description reste refusé après le 
   const appel = demanderA($, { employe: 'createur', demande: 'palette' })
   await m.horloge.advance(5001)
   await appel
-  await m.horloge.advance(10 * 60 * 1000)
+  await m.horloge.advance(PLAFOND_MS)
   expect(v[0]).toContain('lancé depuis un employé appelé')
   expect((await ecrire($, 'ag1')).deny).toContain('plus attendu')
   expect((await ecrire($, 'ag-fork')).deny).toContain('lancé depuis un employé appelé')
