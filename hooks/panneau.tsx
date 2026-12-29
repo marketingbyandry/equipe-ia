@@ -7,7 +7,7 @@ import { chaine, nomDe } from '../src/reveil'
 import { empruntsValides } from '../src/filtrage'
 import { lireFiche } from '../src/vault'
 import { basculerCarrefours, carrefoursActifs } from './carrefours'
-import { PANNEAU, aujourdhui, autoActif, basculerAuto, basculerFiltrage, modeFiltrage, demarrerCombo, employe, fsDe, majAccords, passer, proc, rafraichir, reveiller, suspendreSiRemplace } from './actions'
+import { PANNEAU, aujourdhui, autoActif, basculerAuto, basculerFiltrage, modeFiltrage, demarrerCombo, employe, fsDe, majAccords, passer, proc, rafraichir, reveiller, suspendreSiRemplace, tronquer } from './actions'
 import type { Dollar, ModeFiltrage } from './actions'
 
 const NOM_MODE: Record<ModeFiltrage, string> = { priorite: 'priorité', strict: 'strict', non: 'non' }
@@ -19,6 +19,7 @@ const ignores = atom({ plugin: 'equipe-ia', key: 'ignores' } as const, [] as str
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
+const memos = atom({ plugin: 'equipe-ia', key: 'memos' } as const, {} as Record<string, string>, { shape: 'memos-1' })
 const onglet = atom({ plugin: 'equipe-ia', key: 'onglet' } as const, 'employes')
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
@@ -61,6 +62,8 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     const c = await read($, combo)
     const actif = employe(cle)
     const travaux = await read($, enCours)
+    // Mémos en attente de reprise : celui du titulaire a été consommé à son réveil, sa ligne n'en porte pas.
+    const notes = await read($, memos)
     const fs = fsDe($)
     const fiches = await Promise.all(EMPLOYES.map((x) => lireFiche(fs, proc.vault, x.cle)))
     const restes = await restesJarvis($)
@@ -90,6 +93,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
             />
           </Box>
           <Text dimColor>{detail}</Text>
+          {notes[emp.cle] !== undefined && <Text dimColor>{`en pause : ${tronquer(notes[emp.cle]!.replace(/\s+/g, ' '), 70)}`}</Text>}
         </Box>
       )
     }

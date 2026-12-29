@@ -46,7 +46,7 @@ Secours (avec un titulaire seulement) : si Haiku échoue (réponse invalide, cl�
 
 Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · raison · @ancien pour revenir ».
 
-**Mémo de reprise.** Quand on prend la main à un employé, ce qu'il avait en cours est retenu pour la session : son dernier `bilan::` s'il en a écrit un, sinon la demande qu'il avait reçue (200 caractères au plus). S'il reprend la main, sa section de réveil porte un bloc `### Mémo` suivi de « Tu avais en cours : … », jamais tronqué. Le mémo est consommé à ce moment-là : un compactage ne le répète pas. Un employé appelé par `demander_a` n'en reçoit pas, sa demande est déjà précise.
+**Mémo de reprise.** Quand on prend la main à un employé, ce qu'il avait en cours est retenu pour la session : son dernier `bilan::` s'il en a écrit un, sinon la demande qu'il avait reçue (200 caractères au plus). S'il reprend la main, sa section de réveil porte un bloc `### Mémo` suivi de « Tu avais en cours : … », jamais tronqué. Le mémo est consommé à ce moment-là : un compactage ne le répète pas. Un employé appelé par `demander_a` n'en reçoit pas, sa demande est déjà précise. Dans `/equipe`, la ligne de l'employé porte son mémo en attente (`en pause : …`, 70 caractères au plus) : comme il est consommé à la reprise, le panneau ne montre que les mémos que personne n'a encore repris.
 
 ## Filtrage et sous-agents dédiés (0.5.0)
 

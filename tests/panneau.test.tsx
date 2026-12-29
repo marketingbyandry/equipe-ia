@@ -122,6 +122,22 @@ test('pied Jarvis : restes comptés, masqué si aucun fichier', async ($, on) =>
   await ui.unmount()
 })
 
+test('mémo de reprise : la ligne de l employé interrompu porte ce qu il avait en cours, tronqué', async ($, on) => {
+  brancher(on)
+  await demarrer($)
+  await dire($, '@createur maquette du hero Oussa, trois variantes de la carte prix et la bannière du blog en 1200x630')
+  await dire($, '@plume écris la page de vente')
+  const ui = await monter($, 'desktop')
+  const lignes = await textes(ui)
+  const memos = lignes.filter((t: string) => t.startsWith('en pause : '))
+  expect(memos).toHaveLength(1)
+  expect(memos[0]).toContain('maquette du hero Oussa')
+  // Lisible à 110 colonnes, mémo de 120 caractères compris.
+  expect(memos[0]!.length).toBeLessThanOrEqual(81)
+  expect(memos[0]!.endsWith('…')).toBe(true)
+  await ui.unmount()
+})
+
 test('Community manager : bouton « Autoriser une publication » ouvre un seul appel', async ($, on) => {
   brancher(on)
   await demarrer($)
