@@ -463,3 +463,38 @@ test('A -> B -> A : la section revient au contexte à chaque changement de titul
   await dire($, '@createur trois')
   expect(m.prompts.at(-1).context.join('\n')).toContain('tu es Créateur')
 })
+
+test('memo de reprise : au retour, la section porte ce que l employe avait en cours', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await composer($)
+  await dire($, '@createur maquette du hero Oussa')
+  await dire($, '@plume écris la page')
+  await dire($, '@createur reprends')
+  const ctx = m.prompts.at(-1).context.join('\n')
+  expect(ctx).toContain('tu es Créateur')
+  expect(ctx).toContain('### Mémo')
+  expect(ctx).toContain('maquette du hero Oussa')
+})
+
+test('premier reveil : aucun memo', async ($, on) => {
+  const m = brancher(on)
+  await demarrer($)
+  await composer($)
+  await dire($, '@createur maquette du hero')
+  expect(m.prompts.at(-1).context.join('\n')).not.toContain('### Mémo')
+})
+
+test('memo consomme : apres la reprise, un compactage ne le reinjecte plus', async ($, on) => {
+  const m = brancher(on)
+  on('session.compact', () => ({ skip: 'test' }))
+  await demarrer($)
+  await composer($)
+  await dire($, '@createur maquette du hero Oussa')
+  await dire($, '@plume écris la page')
+  await dire($, '@createur reprends')
+  expect(m.prompts.at(-1).context.join('\n')).toContain('### Mémo')
+  await $.session.compact({ trigger: 'manual', messages: [] })
+  await dire($, 'la suite')
+  expect((await composer($)).find((s: any) => s.id === 'equipe-ia:reveil')!.text).not.toContain('### Mémo')
+})

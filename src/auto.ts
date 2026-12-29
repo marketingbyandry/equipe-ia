@@ -97,7 +97,10 @@ export async function comprendre(
 }
 
 // Bascule sur confiance haute vers un autre employé admis (titulaire null : personne en place), à chaque message ; seul garde-fou : pas de retour vers l'ancien titulaire au message qui suit une bascule.
-export function choisirParComprehension(c: Comprehension, titulaire: string | null, etat: { suspendu: boolean; retourInterdit: string | null }): string | null {
-  if (etat.suspendu || c.confiance !== 'haute' || c.cle === titulaire || c.cle === etat.retourInterdit || exclu(c.cle)) return null
+// `interrompus` : employés qui ont un mémo, donc une tâche laissée en plan. Leur rendre la main demande seulement une confiance moyenne :
+// un message de reprise est rarement net, et sans cette asymétrie l'employé interrompu ne revenait presque jamais (mesuré : 10 retours sur 34 passations).
+export function choisirParComprehension(c: Comprehension, titulaire: string | null, etat: { suspendu: boolean; retourInterdit: string | null; interrompus?: readonly string[] }): string | null {
+  const assez = c.confiance === 'haute' || (c.confiance === 'moyenne' && (etat.interrompus ?? []).includes(c.cle))
+  if (etat.suspendu || !assez || c.cle === titulaire || c.cle === etat.retourInterdit || exclu(c.cle)) return null
   return c.cle
 }

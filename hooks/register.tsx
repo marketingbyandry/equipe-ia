@@ -26,6 +26,7 @@ const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
+const memos = atom({ plugin: 'equipe-ia', key: 'memos' } as const, {} as Record<string, string>, { shape: 'memos-1' })
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
 // Dernière section de réveil vue par le modèle : celle du premier compose (prompt système figé), puis celle jointe à un message ('' : composé sans section ; null : rien encore, ou compactage).
 const composee = atom({ plugin: 'equipe-ia', key: 'composee' } as const, null)
@@ -59,7 +60,7 @@ async function tenterAuto($: Dollar, texte: string, ancien: string | null): Prom
   const c = await comprendre(texte, precedent, ancien ?? 'aucun', fiches, demander(60, 2500))
   let cle: string | null = null
   if (c !== null) {
-    cle = choisirParComprehension(c, ancien, { suspendu, retourInterdit })
+    cle = choisirParComprehension(c, ancien, { suspendu, retourInterdit, interrompus: Object.keys(await read($, memos)) })
   } else if (ancien !== null) {
     const choix = choisirAuto(texte, fiches, ancien, etat)
     cle = choix === null ? null : 'cle' in choix ? choix.cle : await trancherEgalite(texte, choix.egalite, demander(10, 2000))

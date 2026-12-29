@@ -19,6 +19,8 @@ declare module 'claude-code' {
       // La bande propose « Passer à <suivant> ».
       passage: boolean
       depuisReveil: Shaped<DepuisReveil>
+      // Ce que chaque employé avait en cours quand on lui a pris la main, par clé : son mémo de reprise.
+      memos: Shaped<Record<string, string>>
       // La section de réveil n'a pas encore été montrée au modèle dans cette conversation.
       contextePending: boolean
       // Section de réveil et liberté en vigueur, figées au réveil, à la restauration et au compactage.

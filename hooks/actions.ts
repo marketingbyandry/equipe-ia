@@ -23,6 +23,8 @@ const accordsPublication = atom({ plugin: 'equipe-ia', key: 'accordsPublication'
 const suggestion = atom({ plugin: 'equipe-ia', key: 'suggestion' } as const, null)
 const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const depuisReveil = atom({ plugin: 'equipe-ia', key: 'depuisReveil' } as const, VIDE, { shape: 'depuis-reveil-1' })
+// Ce que chaque employé avait en cours quand on lui a pris la main, par clé : relu dans sa section à son retour, écrasé à son départ suivant.
+const memos = atom({ plugin: 'equipe-ia', key: 'memos' } as const, {} as Record<string, string>, { shape: 'memos-1' })
 const contextePending = atom({ plugin: 'equipe-ia', key: 'contextePending' } as const, false)
 const sectionFigee = atom({ plugin: 'equipe-ia', key: 'section' } as const, null)
 const libertePosee = atom({ plugin: 'equipe-ia', key: 'liberte' } as const, null)
@@ -249,7 +251,7 @@ export async function figerSection($: Dollar): Promise<void> {
   }
   const f = await lireFiche(fsDe($), proc.vault, cle)
   const effective = plusStricte(emp.liberte, f.liberte)
-  const texte = construireSection({ ...f, liberte: effective }, (await read($, combo)) ?? undefined, await lireAnnuaire(fsDe($), proc.vault))
+  const texte = construireSection({ ...f, liberte: effective }, (await read($, combo)) ?? undefined, await lireAnnuaire(fsDe($), proc.vault), (await read($, memos))[cle] ?? null)
   await update($, sectionFigee, () => texte)
   await update($, libertePosee, () => effective)
 }
@@ -372,6 +374,12 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
   if (ancien === cle && ancienneCombo?.id === nouvelleCombo?.id && ancienneCombo?.index === nouvelleCombo?.index) return
   // Même titulaire (nouvelle combinaison) : la ligne s'écrit aussi, avant la remise à zéro de depuisReveil.
   if (ancien !== null) await journaliserSession($, ancien, cle !== null && cle !== ancien ? employe(cle)?.nom : cle === null && nouvelleCombo !== null ? 'Toi' : undefined)
+  // Mémo du sortant : son bilan s'il en a écrit un, sinon la demande qu'il avait reçue. Relu dans sa section s'il reprend la main.
+  if (ancien !== null && ancien !== cle) {
+    const d = await read($, depuisReveil)
+    const enCours = d.fait ?? d.premierMessage
+    if (enCours !== null) await update($, memos, (m) => ({ ...m, [ancien]: enCours }))
+  }
   await update($, titulaire, () => cle)
   await update($, combo, () => nouvelleCombo)
   await update($, depuisReveil, () => VIDE)
@@ -386,6 +394,8 @@ export async function reveiller($: Dollar, cle: string | null, nouvelleCombo: Co
     return cle === null ? autres : { ...autres, [sid]: { cle, t: Date.now() } }
   }).catch((err) => $.ui.log(`equipe-ia: titulaires ${String(err)}`, { to: 'debug' }))
   await figerSection($)
+  // Mémo consommé : il est dans la section que l'entrant vient de recevoir, inutile de le lui répéter à chaque compactage.
+  if (cle !== null) await update($, memos, ({ [cle]: _, ...reste }) => reste)
   await figerFiltre($)
   await majStatut($)
   await rafraichir($)

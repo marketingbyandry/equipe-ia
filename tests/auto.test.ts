@@ -123,3 +123,18 @@ test('comprendre : raison nettoyée (@, sauts de ligne, caractères de contrôle
   const r = await comprendre('m', null, 'plume', complets, async () => json('builder', 'haute', '@plume\nmerci\u0007 bien'))
   expect(r?.raison).toBe('plume merci bien')
 })
+
+test('retour asymetrique : confiance moyenne acceptee vers un employe interrompu seulement', () => {
+  const c = (cle: string, confiance: any = 'moyenne') => ({ cle, confiance, raison: 'r' })
+  const avec = { suspendu: false, retourInterdit: null, interrompus: ['a'] }
+  // « a » a été interrompu : une confiance moyenne suffit pour lui rendre la main.
+  expect(choisirParComprehension(c('a'), 'titu', avec)).toBe('a')
+  // « b » n'a rien en cours : la barre reste à haute.
+  expect(choisirParComprehension(c('b'), 'titu', avec)).toBeNull()
+  // Une confiance basse ne rend jamais la main, même à un interrompu.
+  expect(choisirParComprehension(c('a', 'basse'), 'titu', avec)).toBeNull()
+  // Les autres garde-fous tiennent pour un interrompu : suspension, retour interdit, exclusions.
+  expect(choisirParComprehension(c('a'), 'titu', { suspendu: true, retourInterdit: null, interrompus: ['a'] })).toBeNull()
+  expect(choisirParComprehension(c('a'), 'titu', { suspendu: false, retourInterdit: 'a', interrompus: ['a'] })).toBeNull()
+  expect(choisirParComprehension(c('cm'), 'titu', { suspendu: false, retourInterdit: null, interrompus: ['cm'] })).toBeNull()
+})
