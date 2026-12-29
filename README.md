@@ -2,7 +2,7 @@
 
 Mod Claude Code « Équipe » : un panneau latéral qui liste les 13 employés IA spécialisés d'Antoine (Chef d'orchestre, Conseiller, Marketeur, Relecteur, Builder, Créateur, Plume, Community manager, Veilleur, Maintenance, Enquêteur, Analyste, Service client) avec leurs outils. Dans n'importe quelle session, un clic ou `@nom` « réveille » un employé : sa fiche, ses règles et ses 5 dernières interventions sont réinjectées, et le travail lui est attribué durablement dans son journal Obsidian.
 
-Les notes `Agents HQ/Équipe/<Employé>.md` du vault sont la seule source de vérité. Le mod n'appelle aucun modèle.
+Les notes `Agents HQ/Équipe/<Employé>.md` du vault sont la seule source de vérité. Le mod n'appelle un modèle que dans deux cas, toujours Haiku : le mode Auto et le tri de la relecture concurrente.
 
 ## Installation
 
@@ -105,6 +105,18 @@ Quand plusieurs sessions travaillent en même temps, chacune voit ce que les aut
 - Facultatif : `~/.claude/equipe-ia/carrefours/noms.txt`, un nom par ligne (outil, client, produit) ; un seul de ces noms en commun suffit alors à rapprocher deux sessions. Aucune liste n'est livrée.
 - `EQUIPE_CARREFOURS_DIR` : autre dossier de traces pour un processus (essais).
 - Les agents de workflow ne reçoivent pas le bloc et n'ont pas de trace de présence ; leurs fichiers modifiés comptent. Entre la session et ses propres sous-agents, rien n'est signalé.
+
+## Relecture concurrente (0.9.2)
+
+Un Relecteur part tout seul pendant qu'un employé produit, au lieu d'attendre que quelqu'un y pense. Aucune attente n'est ajoutée à ton fil : le tri et la relecture courent après la fin du tour.
+
+- **Déclencheur** : la fin d'un tour du Builder, de la Plume ou du Créateur (eux seuls) qui a touché au moins un fichier de code. Les fichiers sont ceux que les traces des carrefours ont déjà notées (Edit et Write réussis du tour, sous-agents compris) ; « code » = `.ts .tsx .js .jsx .mjs .cjs .py .rb .go .rs .java .kt .swift .php .sh .bash .zsh .sql .css .scss .html .vue .svelte .astro .json .yml .yaml .toml`, 20 fichiers au plus. Rien si le tour a été interrompu (Échap), rien pour les autres employés, rien sans titulaire.
+- **Tri par Haiku** (`claude-haiku-5-5`, `$.model.complete`, 60 tokens, 2,5 s) : il reçoit l'employé, la liste des fichiers et la ligne `bilan::` annoncée, et répond en JSON `{relire, raison}`. Il ne lit pas le code : il juge sur ce que le tour dit de lui-même. Toute panne, tout JSON illisible, tout `relire: false` : rien ne part, une ligne au journal debug.
+- **Relecteur** : lancé seulement si le tri le demande, en sous-agent `equipe-ia:relecteur-lecture-seule` (`$.agent.spawn` depuis `turn.complete`, à la profondeur 1). Il est tenu en lecture seule par la garde de liberté : il ne corrige rien, il dit. Une seule relecture à la fois par session ; au bout de 15 minutes il est arrêté (`TaskStop`) et la session peut en relancer une.
+- **Verdict** : sa dernière ligne `verdict:: bloquant — …` ou `verdict:: ok — …`. Un verdict `ok` (ou une réponse sans ligne `verdict::`) reste dans le panneau, en pastille : rien n'entre dans la conversation. Un verdict bloquant entre dans le fil une fois, comme un message du mod (jamais pris pour une parole d'Antoine) ; si le message est refusé, une note.
+- **Rien ne boucle** : un `turn.complete` de sous-agent n'ouvre jamais de tri (le filtre `e.agentId !== undefined` est la première ligne de `surFinDeTour`) ; sans lui, le Relecteur lancé ici ferait relire sa propre relecture. Deuxième garde : un tour qui touche exactement les mêmes fichiers que la relecture précédente ne repart pas, c'est la correction qu'elle a demandée.
+- **Coût** : le journal debug écrit les jetons réels de chaque tri (`equipe-ia: relecture tri <employé> <n> fichiers <entrée> jetons en entrée <sortie> en sortie`).
+- **Éteindre** : la relecture suit l'interrupteur « Carrefours » du panneau, dont elle lit les traces. Carrefours éteints, aucun fichier n'est vu, donc aucun tri. Une écriture faite par Bash n'est pas vue non plus.
 
 ## Limites (v1)
 

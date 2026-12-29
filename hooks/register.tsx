@@ -16,6 +16,7 @@ import type { Dollar } from './actions'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, finirTour, lignesEnCours, rendreAppel } from './commande'
 import { alerteCollision, carrefourMessage, carrefourSousAgent, fermerSession, finSousAgent, presenceSousAgent, purgerTraces, traceFichier, traceRendu } from './carrefours'
 import { enregistrerPanneau } from './panneau'
+import { oublierRelectures, rendreRelecture, surFinDeTour } from './relecture'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
@@ -81,6 +82,7 @@ async function initialiser($: Dollar, cwd: string): Promise<void> {
   const vault = (await $.env.get('EQUIPE_VAULT')) || proc.vaultOption
   proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
   proc.aPrevenu = false
+  oublierRelectures()
   proc.releve = (await $.env.get('EQUIPE_RELEVE_AGENTS')) === '1'
   const depot = await $.session.repo().catch(() => null)
   proc.projet = nomProjet(cwd, depot?.remote ?? null)
@@ -330,9 +332,16 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     await releverAgents($, `turn.complete ${e.agentId ?? 'principal'}`).catch((err) => log($, 'relevé', err))
+    // Relecture concurrente : personne ne la demande, elle part d'elle-même si ce tour a touché du code. Elle voit tous les turn.complete,
+    // et c'est elle qui écarte ceux des sous-agents : son garde est le seul, à l'endroit où `e.agentId` se lit.
+    await surFinDeTour($, e).catch((err) => log($, 'turn.complete/relecture', err))
     // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte ; celui d'un employé appelé rend son travail à demander_a.
     if (e.agentId !== undefined) {
-      if (proc.appeles.size > 0) await rendreAppel($, e.agentId, e.answer, e.reason).catch((err) => log($, 'turn.complete/appel', err))
+      const relu = await rendreRelecture($, e.agentId, e.answer, e.isAborted).catch((err) => {
+        log($, 'turn.complete/relecture', err)
+        return false
+      })
+      if (!relu && proc.appeles.size > 0) await rendreAppel($, e.agentId, e.answer, e.reason).catch((err) => log($, 'turn.complete/appel', err))
       await finSousAgent($, e.agentId)
     } else {
       try {

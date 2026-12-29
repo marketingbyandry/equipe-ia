@@ -21,6 +21,7 @@ const passage = atom({ plugin: 'equipe-ia', key: 'passage' } as const, false)
 const enCours = atom({ plugin: 'equipe-ia', key: 'enCours' } as const, [] as string[], { shape: 'en-cours-1' })
 const memos = atom({ plugin: 'equipe-ia', key: 'memos' } as const, {} as Record<string, string>, { shape: 'memos-1' })
 const onglet = atom({ plugin: 'equipe-ia', key: 'onglet' } as const, 'employes')
+const relecture = atom({ plugin: 'equipe-ia', key: 'relecture' } as const, null)
 const rev = atom({ plugin: 'equipe-ia', key: 'rev' } as const, 0)
 
 function suivant(c: Combo): string {
@@ -62,6 +63,8 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
     const c = await read($, combo)
     const actif = employe(cle)
     const travaux = await read($, enCours)
+    // Relecture concurrente : son état reste ici, sauf un verdict bloquant, qui entre aussi dans le fil.
+    const relu = await read($, relecture)
     // Mémos en attente de reprise : celui du titulaire a été consommé à son réveil, sa ligne n'en porte pas.
     const notes = await read($, memos)
     const fs = fsDe($)
@@ -106,6 +109,7 @@ export function enregistrerPanneau(on: Parameters<Register>[0]): void {
         {travaux.map((t, i) => (
           <Text key={`en-cours-${i}`} dimColor>{`en cours : ${t}`}</Text>
         ))}
+        {relu !== null && <Text key="relecture" dimColor={!relu.startsWith('⚠')}>{relu}</Text>}
         {actif?.liberte === 'demande-d-abord' && (
           <Box>
             <Button key="autoriser" label="Autoriser une publication" onPress={() => agir($, 'autoriser', () => majAccords($, true))} />
