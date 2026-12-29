@@ -38,12 +38,15 @@ Interrupteur « Auto : oui/non » dans `/equipe` (défaut : non, retenu entre le
 
 - Haiku (`claude-haiku-5-5`, via `$.model.complete`, 2,5 s) reçoit la mission de chaque employé, le titulaire, ton message précédent et le message actuel, et répond en JSON `{cle, confiance, raison}` ;
 - bascule si la confiance est haute et que l'employé diffère du titulaire ; une bascule est possible à chaque message (pas d'espacement), seul le retour vers l'ancien titulaire est refusé au message qui suit une bascule (`@nom` reste possible) ;
+- **retour asymétrique** : rendre la main à un employé qui a un mémo (une tâche laissée en plan) demande une confiance *moyenne* au lieu de haute. Un message de reprise est rarement net, et l'ambiguïté profitait au titulaire en place : sur 6 170 transcripts, 272 sessions réveillaient un employé, 34 changeaient de titulaire et 10 seulement voyaient un employé reprendre la main. Les autres garde-fous ne bougent pas ;
 - jamais vers le Community manager ni un employé à liberté `demande-d-abord`, d'après la table du mod et non le frontmatter d'une fiche (la bande propose alors, comme avant) ;
 - un choix manuel (`@nom` ou clic) qui remplace un titulaire déjà présent suspend l'Auto pour la session ; le premier choix de la session en est le point de départ. Sans titulaire, Haiku est quand même appelé (titulaire « aucun ») et réveille l'employé choisi (toast sans « @ancien pour revenir »), sans secours par mots-clés : la bande de suggestion suffit. Pendant une combinaison, rien ne bascule ; un `@nom` dans le même message gagne toujours.
 
 Secours (avec un titulaire seulement) : si Haiku échoue (réponse invalide, clé inconnue, délai), l'ancienne règle par mots-clés s'applique (au moins 3 mots-clés, 2 de plus que le titulaire, une bascule tous les 3 messages ; égalité départagée par Haiku, sinon pas de bascule). Le message part toujours, quoi qu'il arrive. Ton message précédent, envoyé à Haiku comme contexte, est gardé dans le store pour la session et effacé à sa fin.
 
 Une bascule suit le chemin du clic : ligne de journal du sortant (passation), puis réveil de l'entrant, puis toast « ↪ Nom prend la main · raison · @ancien pour revenir ».
+
+**Mémo de reprise.** Quand on prend la main à un employé, ce qu'il avait en cours est retenu pour la session : son dernier `bilan::` s'il en a écrit un, sinon la demande qu'il avait reçue (200 caractères au plus). S'il reprend la main, sa section de réveil porte un bloc `### Mémo` suivi de « Tu avais en cours : … », jamais tronqué. Le mémo est consommé à ce moment-là : un compactage ne le répète pas. Un employé appelé par `demander_a` n'en reçoit pas, sa demande est déjà précise.
 
 ## Filtrage et sous-agents dédiés (0.5.0)
 

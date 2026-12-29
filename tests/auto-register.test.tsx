@@ -284,3 +284,28 @@ test('sans titulaire : @nom gagne sur le même message, Haiku n’est pas appel�
   expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
   expect(appels).toBe(0)
 })
+
+test('retour asymetrique : Plume interrompue reprend la main sur une confiance moyenne', async ($, on) => {
+  let reponse = compris('plume')
+  const m = await demarrerAuto($, on, true, () => reponse)
+  // Plume recoit sa tache : elle reste en place, c'est son metier.
+  await dire($, 'ecris la page methode')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+  // On lui prend la main : sa tache part en memo.
+  reponse = compris('builder')
+  await dire($, 'corrige le bug api')
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
+  // Message suivant : retour vers Plume interdit juste apres la bascule.
+  reponse = compris('plume', 'moyenne')
+  await dire($, 'et la page ?')
+  expect(m.statuts.at(-1)).toBe('◆ Builder · auto')
+  // Ensuite, une confiance moyenne suffit : Plume avait une tache en plan.
+  await dire($, 'reprends la page')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+})
+
+test('confiance moyenne vers un employe sans memo : pas de bascule', async ($, on) => {
+  const m = await demarrerAuto($, on, true, () => compris('builder', 'moyenne'))
+  await dire($, 'corrige le bug api')
+  expect(m.statuts.at(-1)).toBe('◆ Plume · auto')
+})

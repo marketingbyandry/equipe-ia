@@ -71,3 +71,21 @@ test('annuaire : jamais tronqué, même avec une fiche énorme', () => {
   expect(s).toContain('service-client: ')
   expect(s).toContain('demander_a(clé, …)')
 })
+
+test('memo : ce qui etait en cours apparait dans la section, avant la fiche', () => {
+  const s = construireSection(base(), undefined, undefined, 'refonte du hero Oussa')
+  expect(s).toContain('### Mémo')
+  expect(s).toContain('refonte du hero Oussa')
+  expect(s.indexOf('### Mémo')).toBeLessThan(s.indexOf('### Fiche'))
+})
+
+test('memo absent : aucune section Memo', () => {
+  expect(construireSection(base())).not.toContain('### Mémo')
+  expect(construireSection(base(), undefined, undefined, null)).not.toContain('### Mémo')
+})
+
+test('memo : jamais tronque, meme avec une fiche enorme', () => {
+  const s = construireSection(base({ fiche: 'x'.repeat(20000), regles: 'r'.repeat(20000) }), undefined, undefined, 'refonte du hero')
+  expect(s.length).toBeLessThanOrEqual(MAX_SECTION)
+  expect(s).toContain('refonte du hero')
+})
