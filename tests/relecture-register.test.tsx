@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { PLAFOND_RELECTURE_MS } from '../src/relecture'
+import { proc } from '../hooks/actions'
 import { HOME, brancher, demanderA, demarrer, dire, finirSousAgent, reponse } from './moteur'
 import type { Moteur } from './moteur'
 
@@ -243,4 +244,110 @@ test('le Relecteur automatique est en lecture seule et n’est pas remis à dema
   await finirSousAgent(m, id, TYPE, 'verdict:: ok — rien vu')
   await m.horloge.settle()
   expect(messages(m)).toEqual([])
+})
+
+// B1 (PR #30) : `initialiser` repasse à chaque rechargement du mod (fichier du mod modifié, changement de branche) et la mémoire du mod repart à vide,
+// alors que l'état tenu par le moteur ($.state) et le sous-agent déjà lancé, eux, survivent. `demarrer` rejoue ce chemin : session.start -> initialiser.
+test('rechargement du mod pendant une relecture : le Relecteur en vol est arrêté avant d’être oublié', async ($, on) => {
+  const m = await preparer($, on, () => tri(true))
+  await dire($, '@builder corrige')
+  await tour($, m)
+  const id = m.agents.at(-1).id as string
+  expect(relectures(m).length).toBe(1)
+  await demarrer($)
+  await m.horloge.settle()
+  expect(m.appels.some((a: any) => a.tool === 'TaskStop' && a.task_id === id)).toBe(true)
+  // La pastille ne montre plus « en cours » pour un mort, et le verdict de l'orphelin n'est plus attendu.
+  expect(await pastille($)).toBeNull()
+  await finirSousAgent(m, id, TYPE, 'verdict:: bloquant — trop tard')
+  await m.horloge.settle()
+  expect(messages(m)).toEqual([])
+  // La place n'est rendue qu'une fois l'orphelin arrêté : un nouveau lot repart, jamais deux Relecteurs en vol.
+  await dire($, '@builder corrige encore')
+  m.disque[DEPOT + '/src/auto.ts'] = 'export {}\n'
+  await tour($, m, [DEPOT + '/src/auto.ts'])
+  expect(relectures(m).length).toBe(2)
+})
+
+test('rechargement du mod, Relecteur impossible à arrêter : la place reste prise (une session sans relecture plutôt qu’une qui en paie deux)', async ($, on) => {
+  const m = await preparer($, on, () => tri(true))
+  await dire($, '@builder corrige')
+  await tour($, m)
+  // Le moteur refuse l'arrêt : l'orphelin court toujours, on ne lui donne pas de successeur.
+  m.refus = true
+  await demarrer($)
+  m.refus = false
+  expect(journal(m).join('\n')).toContain('Relecteur orphelin non arrêté')
+  await dire($, '@builder corrige encore')
+  m.disque[DEPOT + '/src/auto.ts'] = 'export {}\n'
+  await tour($, m, [DEPOT + '/src/auto.ts'])
+  expect(relectures(m).length).toBe(1)
+})
+
+// B2 (PR #30) : une correction qui ne touche qu'une partie du lot reproché n'est pas le même lot, donc elle repart au tri. Seul un plafond borne la boucle.
+test('verdict bloquant suivi d’un tour de correction partielle : 3 relectures au plus par session', async ($, on) => {
+  const tris: any[] = []
+  const m = await preparer($, on, (e) => (tris.push(e), tri(true)))
+  m.disque[DEPOT + '/src/auto.ts'] = 'export {}\n'
+  await dire($, '@builder corrige la garde de dépense')
+  await tour($, m, [FICHIER, DEPOT + '/src/auto.ts'])
+  // Chaque verdict bloquant est suivi d'une correction partielle : le lot diffère, le tri repart.
+  for (const lot of [[FICHIER], [DEPOT + '/src/auto.ts'], [FICHIER]]) {
+    await finirSousAgent(m, m.agents.at(-1).id, TYPE, 'verdict:: bloquant — jeton écrit en clair')
+    await m.horloge.settle()
+    // Une minute plus tard : les fichiers du tour précédent ne sont plus dans la fenêtre, la correction partielle est bien un autre lot.
+    await m.horloge.advance(60_000)
+    await tour($, m, lot)
+  }
+  expect(relectures(m).length).toBe(3)
+  // Le quatrième tour n'est même pas trié : le plafond est atteint avant la dépense.
+  expect(tris.length).toBe(3)
+  expect(journal(m).join('\n')).toContain('tour écarté : plafond')
+  expect(await pastille($)).toContain('plafond atteint (3)')
+})
+
+// Note de B2 : deux tours de suite sur les mêmes fichiers ne paient qu'un tri, même quand le premier n'a lancé personne.
+test('tri négatif puis même lot : un seul tri payé', async ($, on) => {
+  const tris: any[] = []
+  const m = await preparer($, on, (e) => (tris.push(e), tri(false, 'renommage seulement')))
+  await dire($, '@builder renomme')
+  await tour($, m)
+  await m.horloge.advance(60_000)
+  await tour($, m)
+  expect(tris.length).toBe(1)
+  expect(journal(m).join('\n')).toContain('tour écarté : même lot')
+})
+
+// B3 (PR #30) : le Relecteur est la vraie dépense (jusqu'à 15 min d'agent) ; le moteur en donne le compte sur turn.complete.
+test('coût du Relecteur : les jetons de son tour vont au journal, comme ceux du tri', async ($, on) => {
+  const m = await preparer($, on, () => tri(true))
+  await dire($, '@builder corrige')
+  await tour($, m)
+  await finirSousAgent(m, m.agents.at(-1).id, TYPE, 'verdict:: ok — rien vu')
+  await m.horloge.settle()
+  expect(journal(m)).toContain('equipe-ia: relecture Relecteur Builder 1200 jetons en entrée 340 en sortie 45000 lus en cache')
+  // Tour interrompu : le moteur ne compte rien (index.d.ts:22021-22027), le journal le dit au lieu d'inventer.
+  m.disque[DEPOT + '/src/auto.ts'] = 'export {}\n'
+  await tour($, m, [DEPOT + '/src/auto.ts'])
+  await finirSousAgent(m, m.agents.at(-1).id, TYPE, { answer: '', reason: 'aborted' })
+  await m.horloge.settle()
+  expect(journal(m)).toContain('equipe-ia: relecture Relecteur Builder coût inconnu (rien compté)')
+})
+
+// M11 (PR #30) : le garde de `rendreRelecture` est bien l'identité du Relecteur, pas « une relecture court ».
+test('un employé appelé qui finit pendant une relecture : son rendu revient à demander_a', async ($, on) => {
+  const m = await preparer($, on, () => tri(true))
+  // Le Relecteur travaille sans fin ; un employé appelé, lui, rend tout de suite.
+  m.surSpawn = (_id: string, e: any) => (e.subagent_type === TYPE ? new Promise<string>(() => undefined) : 'Palette : #111\nbilan:: palette rendue')
+  await dire($, '@builder corrige')
+  await tour($, m)
+  expect(relectures(m).length).toBe(1)
+  const appel = demanderA($, { employe: 'createur', demande: 'palette' })
+  await m.horloge.settle()
+  // Au-delà de l'attente de demander_a : un rendu avalé par la relecture ne reviendrait plus.
+  await m.horloge.advance(5001)
+  const r: any = await appel
+  expect((r.text ?? r.result) as string).toContain('bilan:: palette rendue')
+  // Et la relecture reste celle du Builder : le rendu du Créateur n'est pas devenu un verdict.
+  expect(await pastille($)).toContain('relecture Builder : en cours')
 })

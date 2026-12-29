@@ -227,6 +227,9 @@ export function brancher(on: any): Moteur {
 
 let testDollar: any
 
+// Jetons d'un tour de sous-agent, comme le moteur les compte (TurnUsage).
+export const USAGE_TOUR = { input_tokens: 1200, output_tokens: 340, cache_read_input_tokens: 45_000, cache_creation_input_tokens: 0, model: 'claude-opus-4-5' } as const
+
 // Vie d'un sous-agent : son texte final, ou la fin d'un run interrompu (`aborted`) ou en échec (`error`).
 export type Vie = string | { answer: string; reason: 'answer' | 'aborted' | 'error' }
 export const PROVIDER = { plugin: 'equipe-ia', tier: 'user' } as const
@@ -253,13 +256,15 @@ export async function leverRapport(m: Moteur, id: string, text: string, status: 
 //   (même essai, ligne 1672 : « skipped … reason=already-notified ») : laisser un rapport au moteur peut le perdre.
 export async function finirSousAgent(m: Moteur, id: string, type: string, vie: Vie): Promise<void> {
   const { answer, reason } = typeof vie === 'string' ? { answer: vie, reason: 'answer' as const } : vie
+  // Coût du tour, que le moteur joint à turn.complete ; absent quand rien n'a compté : interruption, erreur d'API (index.d.ts:22021-22027).
+  const usage = reason === 'answer' ? { usage: USAGE_TOUR } : {}
   const handback: string | undefined = m.appels.find((a) => a.tool === 'SubagentHandback' && a.agentId === id)?.message
   const rapport = async () => {
     if (m.sansRapport) return
     await leverRapport(m, id, handback ?? answer, STATUTS[reason], type)
   }
   if (!m.rapportApres) await rapport()
-  await testDollar.turn.complete({ answer: handback ?? answer, durationMs: 1, isAborted: reason === 'aborted', turnId: 't', reason, agentId: id })
+  await testDollar.turn.complete({ answer: handback ?? answer, durationMs: 1, isAborted: reason === 'aborted', turnId: 't', reason, agentId: id, ...usage })
   if (m.rapportApres) await rapport()
 }
 

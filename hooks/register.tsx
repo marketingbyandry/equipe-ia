@@ -82,7 +82,7 @@ async function initialiser($: Dollar, cwd: string): Promise<void> {
   const vault = (await $.env.get('EQUIPE_VAULT')) || proc.vaultOption
   proc.vault = vault.startsWith('~') ? home + vault.slice(1) : vault
   proc.aPrevenu = false
-  oublierRelectures()
+  await oublierRelectures($)
   proc.releve = (await $.env.get('EQUIPE_RELEVE_AGENTS')) === '1'
   const depot = await $.session.repo().catch(() => null)
   proc.projet = nomProjet(cwd, depot?.remote ?? null)
@@ -337,7 +337,7 @@ export const register: Register = (on, options) => {
     await surFinDeTour($, e).catch((err) => log($, 'turn.complete/relecture', err))
     // Un sous-agent a son propre turn.complete : seul celui de la boucle principale compte ; celui d'un employé appelé rend son travail à demander_a.
     if (e.agentId !== undefined) {
-      const relu = await rendreRelecture($, e.agentId, e.answer, e.isAborted).catch((err) => {
+      const relu = await rendreRelecture($, e.agentId, e.answer, e.isAborted, e.usage).catch((err) => {
         log($, 'turn.complete/relecture', err)
         return false
       })

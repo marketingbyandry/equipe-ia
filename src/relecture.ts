@@ -1,11 +1,15 @@
 // Relecture concurrente : à la fin d'un tour d'un employé qui produit, un tri par Haiku dit s'il faut réveiller un Relecteur.
-// Module pur : ni disque, ni horloge, ni moteur. Le garde anti-récursion (un sous-agent ne déclenche rien) est dans le hook, au plus près de `e.agentId`.
+// Module pur : ni disque, ni horloge, ni moteur. Le garde « un sous-agent ne déclenche rien » est dans le hook, au plus près de `e.agentId`.
 
 // Employés dont le travail part au tri : ceux qui produisent un livrable.
 export const EMPLOYES_RELUS = ['builder', 'plume', 'createur']
 
 // Un Relecteur automatique a 15 minutes : passé ce délai il est arrêté, et la session peut en relancer un.
 export const PLAFOND_RELECTURE_MS = 15 * 60 * 1000
+
+// Relectures automatiques payées par session, au plus. Un verdict bloquant demande une correction, qui ne touche pas toujours tout le lot reproché :
+// sans ce plafond, verdict → correction → tri → Relecteur → verdict tourne tant que les fichiers changent, et personne n'a rien demandé.
+export const PLAFOND_RELECTURES = 3
 
 // Extensions qui comptent pour « fichier de code » : le code et ce qui le configure (un package.json cassé est un vrai bug) ; ni .md ni image.
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|rs|java|kt|swift|php|sh|bash|zsh|sql|css|scss|html|vue|svelte|astro|json|ya?ml|toml)$/i
@@ -17,15 +21,19 @@ const MAX_FICHIERS = 20
 
 const memeLot = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
 
-// Lot de fichiers de code à trier pour ce tour, ou null s'il n'y a rien à trier.
-export function aTrier(x: { titulaire: string | null; interrompu: boolean; enCours: boolean; fichiers: readonly string[]; dernierLot: readonly string[] }): string[] | null {
-  // Tour interrompu (Échap) : Antoine a arrêté, on ne relance rien derrière lui. Une relecture déjà en route : une seule à la fois par session.
-  if (x.interrompu || x.enCours) return null
-  if (x.titulaire === null || !EMPLOYES_RELUS.includes(x.titulaire)) return null
+// Lot de fichiers de code à trier pour ce tour, ou en un mot pourquoi ce tour est écarté (le hook le journalise : un silence ne doit pas ressembler à un mécanisme qui marche).
+export function aTrier(x: { titulaire: string | null; interrompu: boolean; enCours: boolean; relectures: number; fichiers: readonly string[]; dernierLot: readonly string[] }): string[] | string {
+  // Tour interrompu (Échap) : Antoine a arrêté, on ne relance rien derrière lui.
+  if (x.interrompu) return 'interrompu'
+  // Une relecture déjà en route : une seule à la fois par session.
+  if (x.enCours) return 'relecture en cours'
+  // Avant le tri, pour ne pas payer Haiku quand plus aucun Relecteur ne partira.
+  if (x.relectures >= PLAFOND_RELECTURES) return 'plafond'
+  if (x.titulaire === null || !EMPLOYES_RELUS.includes(x.titulaire)) return 'hors périmètre'
   const code = [...new Set(x.fichiers.filter(estCode))].sort().slice(0, MAX_FICHIERS)
-  if (code.length === 0) return null
-  // Même lot que la relecture précédente : c'est la correction qu'elle a demandée, pas un nouveau travail. Sans ce garde, un verdict bloquant et sa correction se relisent en boucle.
-  return memeLot(code, x.dernierLot) ? null : code
+  if (code.length === 0) return 'aucun code'
+  // Même lot que le tour précédent : c'est la correction qu'une relecture a demandée, ou le même travail une seconde fois, pas un nouveau lot à payer.
+  return memeLot(code, x.dernierLot) ? 'même lot' : code
 }
 
 const bilan = (rendu: string | null): string => (rendu === null || rendu.trim() === '' ? '(aucun)' : rendu.replace(/\s+/g, ' ').trim().slice(0, 300))
@@ -64,6 +72,6 @@ export function lireVerdict(texte: string): { bloquant: boolean; resume: string 
 export const messageVerdict = (x: { nom: string; fichiers: readonly string[]; texte: string }): string =>
   `Relecture automatique du travail de ${x.nom} (${x.fichiers.join(', ')}) : verdict bloquant. Texte du Relecteur, pas un message d'Antoine :\n\n${x.texte}`
 
-// Pastille du panneau.
-export const ligneRelecture = (x: { nom: string; etat: 'en cours' | 'ok' | 'bloquant'; detail: string }): string =>
-  `${x.etat === 'bloquant' ? '⚠ ' : ''}relecture ${x.nom} : ${x.etat}${x.detail === '' ? '' : ` — ${x.detail}`}`
+// Pastille du panneau. `plafond` : plus aucune relecture ne partira dans cette session, le panneau le dit.
+export const ligneRelecture = (x: { nom: string; etat: 'en cours' | 'ok' | 'bloquant'; detail: string; plafond?: boolean }): string =>
+  `${x.etat === 'bloquant' ? '⚠ ' : ''}relecture ${x.nom} : ${x.etat}${x.detail === '' ? '' : ` — ${x.detail}`}${x.plafond === true ? ` · plafond atteint (${PLAFOND_RELECTURES})` : ''}`

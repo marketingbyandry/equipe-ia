@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
-import { aTrier, estCode, lireTri, lireVerdict, ligneRelecture, messageVerdict, promptRelecture, promptTri } from '../src/relecture'
+import { PLAFOND_RELECTURES, aTrier, estCode, lireTri, lireVerdict, ligneRelecture, messageVerdict, promptRelecture, promptTri } from '../src/relecture'
 
-const base = { titulaire: 'builder', interrompu: false, enCours: false, fichiers: ['src/liberte.ts'], dernierLot: [] as string[] }
+const base = { titulaire: 'builder', interrompu: false, enCours: false, relectures: 0, fichiers: ['src/liberte.ts'], dernierLot: [] as string[] }
 
 test('estCode : code et configuration oui, note et image non', () => {
   for (const f of ['src/liberte.ts', 'hooks/panneau.tsx', 'a/b.py', 'deploy.sh', 'app.vue', 'package.json', '.github/workflows/ci.yml']) expect(estCode(f)).toBe(true)
@@ -15,24 +15,32 @@ test('aTrier : un employé qui produit et au moins un fichier de code', () => {
 })
 
 test('aTrier : rien pour les autres employés, ni sans titulaire', () => {
-  for (const cle of ['chef', 'relecteur', 'cm', 'veilleur', null]) expect(aTrier({ ...base, titulaire: cle })).toBeNull()
+  for (const cle of ['chef', 'relecteur', 'cm', 'veilleur', null]) expect(aTrier({ ...base, titulaire: cle })).toBe('hors périmètre')
 })
 
 test('aTrier : rien sans fichier de code, rien si le tour est interrompu, rien pendant une relecture', () => {
-  expect(aTrier({ ...base, fichiers: [] })).toBeNull()
-  expect(aTrier({ ...base, fichiers: ['README.md', 'visuels/logo.png'] })).toBeNull()
-  expect(aTrier({ ...base, interrompu: true })).toBeNull()
-  expect(aTrier({ ...base, enCours: true })).toBeNull()
+  expect(aTrier({ ...base, fichiers: [] })).toBe('aucun code')
+  expect(aTrier({ ...base, fichiers: ['README.md', 'visuels/logo.png'] })).toBe('aucun code')
+  expect(aTrier({ ...base, interrompu: true })).toBe('interrompu')
+  expect(aTrier({ ...base, enCours: true })).toBe('relecture en cours')
+})
+
+// Chaque tour écarté dit pourquoi, en un mot : un silence ne doit pas ressembler à un mécanisme qui marche.
+test('aTrier : le plafond de relectures de la session écarte le tour avant de payer le tri', () => {
+  expect(PLAFOND_RELECTURES).toBe(3)
+  expect(aTrier({ ...base, relectures: PLAFOND_RELECTURES - 1 })).toEqual(['src/liberte.ts'])
+  expect(aTrier({ ...base, relectures: PLAFOND_RELECTURES })).toBe('plafond')
+  expect(aTrier({ ...base, relectures: PLAFOND_RELECTURES + 1 })).toBe('plafond')
 })
 
 test('aTrier : doublons retirés, liste triée, 20 fichiers au plus', () => {
   expect(aTrier({ ...base, fichiers: ['b.ts', 'a.ts', 'b.ts'] })).toEqual(['a.ts', 'b.ts'])
-  expect(aTrier({ ...base, fichiers: Array.from({ length: 30 }, (_, i) => `f${String(i).padStart(2, '0')}.ts`) })!.length).toBe(20)
+  expect(aTrier({ ...base, fichiers: Array.from({ length: 30 }, (_, i) => `f${String(i).padStart(2, '0')}.ts`) }).length).toBe(20)
 })
 
 test('aTrier : le même lot que la relecture precedente ne repart pas (la correction qu elle a demandée)', () => {
-  expect(aTrier({ ...base, fichiers: ['a.ts', 'b.ts'], dernierLot: ['a.ts', 'b.ts'] })).toBeNull()
-  expect(aTrier({ ...base, fichiers: ['b.ts', 'a.ts'], dernierLot: ['a.ts', 'b.ts'] })).toBeNull()
+  expect(aTrier({ ...base, fichiers: ['a.ts', 'b.ts'], dernierLot: ['a.ts', 'b.ts'] })).toBe('même lot')
+  expect(aTrier({ ...base, fichiers: ['b.ts', 'a.ts'], dernierLot: ['a.ts', 'b.ts'] })).toBe('même lot')
   expect(aTrier({ ...base, fichiers: ['a.ts', 'c.ts'], dernierLot: ['a.ts', 'b.ts'] })).toEqual(['a.ts', 'c.ts'])
 })
 
@@ -69,6 +77,8 @@ test('messageVerdict et ligneRelecture', () => {
   expect(ligneRelecture({ nom: 'Builder', etat: 'en cours', detail: 'garde touchée' })).toBe('relecture Builder : en cours — garde touchée')
   expect(ligneRelecture({ nom: 'Plume', etat: 'ok', detail: '' })).toBe('relecture Plume : ok')
   expect(ligneRelecture({ nom: 'Builder', etat: 'bloquant', detail: 'jeton exposé' })).toBe('⚠ relecture Builder : bloquant — jeton exposé')
+  // Plafond atteint : la pastille dit que plus aucune relecture ne partira dans cette session.
+  expect(ligneRelecture({ nom: 'Builder', etat: 'ok', detail: 'rien vu', plafond: true })).toBe('relecture Builder : ok — rien vu · plafond atteint (3)')
 })
 
 test('promptRelecture : lecture seule, fichiers, raison du tri, format du verdict', () => {
