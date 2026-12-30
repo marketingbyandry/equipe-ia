@@ -16,7 +16,7 @@ import type { Dollar } from './actions'
 import { SPEC_OUTIL, enregistrerCommande, enregistrerEquipe, finirTour, lignesEnCours, rendreAppel } from './commande'
 import { alerteCollision, carrefourMessage, carrefourSousAgent, fermerSession, finSousAgent, presenceSousAgent, purgerTraces, traceFichier, traceRendu } from './carrefours'
 import { enregistrerPanneau } from './panneau'
-import { oublierRelectures, rendreRelecture, surFinDeTour } from './relecture'
+import { oublierPlafond, oublierRelectures, rendreRelecture, surFinDeTour } from './relecture'
 
 // Atomes d'état : le scan du moteur exige une déclaration locale dans chaque fichier qui les lit ou les écrit.
 const titulaire = atom({ plugin: 'equipe-ia', key: 'titulaire' } as const, null)
@@ -376,6 +376,8 @@ export const register: Register = (on, options) => {
         await update($, depuisReveil, () => VIDE)
         if (e.reason === 'clear') await reveiller($, null)
       }
+      // Hors du titulaire : la main peut avoir été rendue (« Libérer ») avant le /clear, et le plafond de relectures doit repartir à zéro quand même.
+      if (e.reason === 'clear') await oublierPlafond($)
     } catch (err) {
       log($, 'session.end', err)
     }

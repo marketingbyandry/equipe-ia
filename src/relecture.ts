@@ -7,7 +7,7 @@ export const EMPLOYES_RELUS = ['builder', 'plume', 'createur']
 // Un Relecteur automatique a 15 minutes : passé ce délai il est arrêté, et la session peut en relancer un.
 export const PLAFOND_RELECTURE_MS = 15 * 60 * 1000
 
-// Relectures automatiques payées par session, au plus. Un verdict bloquant demande une correction, qui ne touche pas toujours tout le lot reproché :
+// Relectures automatiques payées par conversation, au plus (un /clear le remet à zéro). Un verdict bloquant demande une correction, qui ne touche pas toujours tout le lot reproché :
 // sans ce plafond, verdict → correction → tri → Relecteur → verdict tourne tant que les fichiers changent, et personne n'a rien demandé.
 export const PLAFOND_RELECTURES = 3
 
@@ -72,6 +72,6 @@ export function lireVerdict(texte: string): { bloquant: boolean; resume: string 
 export const messageVerdict = (x: { nom: string; fichiers: readonly string[]; texte: string }): string =>
   `Relecture automatique du travail de ${x.nom} (${x.fichiers.join(', ')}) : verdict bloquant. Texte du Relecteur, pas un message d'Antoine :\n\n${x.texte}`
 
-// Pastille du panneau. `plafond` : plus aucune relecture ne partira dans cette session, le panneau le dit.
+// Pastille du panneau. `plafond` : plus aucune relecture ne partira dans cette conversation, le panneau le dit.
 export const ligneRelecture = (x: { nom: string; etat: 'en cours' | 'ok' | 'bloquant'; detail: string; plafond?: boolean }): string =>
   `${x.etat === 'bloquant' ? '⚠ ' : ''}relecture ${x.nom} : ${x.etat}${x.detail === '' ? '' : ` — ${x.detail}`}${x.plafond === true ? ` · plafond atteint (${PLAFOND_RELECTURES})` : ''}`

@@ -41,10 +41,11 @@ async function poser($: Dollar, texte: string | null): Promise<void> {
 // Nouvelle session, ou rechargement du mod : la mémoire du mod repart à vide. Un Relecteur lancé avant courrait alors sans plafond, son verdict serait perdu,
 // le panneau le dirait « en cours » pour rien, et la place rendue en paierait un second. On l'arrête donc avant de l'oublier, et on ne rend la place que s'il est bien arrêté.
 export async function oublierRelectures($: Dollar): Promise<void> {
+  // L'atome d'abord, la mémoire du mod ensuite : une lecture qui lève (elle remonte à l'appelant, qui la journalise) rendrait sinon la place sans avoir arrêté personne.
+  const { id } = await read($, relecteurAuto)
   encours = null
   dernierLot = []
   relu = ''
-  const { id } = await read($, relecteurAuto)
   if (id === null) return
   encours = id
   const r = await $.tool.call({ tool: 'TaskStop', task_id: id }).catch(() => ({ deny: 'TaskStop en panne' }))
@@ -53,6 +54,12 @@ export async function oublierRelectures($: Dollar): Promise<void> {
   await update($, relecteurAuto, (v) => ({ ...v, id: null }))
   await poser($, null)
   noter($, 'Relecteur orphelin arrêté au rechargement du mod')
+}
+
+// Fin d'une conversation par `/clear` : le processus continue sous une nouvelle session, sans session.start derrière, et l'état tenu par le moteur, lui, reste.
+// Sans cette remise à zéro, une session qui a atteint le plafond resterait muette jusqu'à la fin du processus, alors que le plafond borne une conversation.
+export async function oublierPlafond($: Dollar): Promise<void> {
+  await update($, relecteurAuto, (v) => ({ ...v, compte: 0 }))
 }
 
 // Fin d'un tour, tous les turn.complete : décide s'il y a matière à trier, puis lance le tri hors du tour.
@@ -104,7 +111,7 @@ async function trier($: Dollar, cle: string, fichiers: string[], rendu: string |
   proc.planchers.set(id, 'lecture-seule')
   $.clock.after(PLAFOND_RELECTURE_MS, () => void arreter($, id).catch((err) => noter($, `plafond ${String(err)}`)))
   await poser($, ligneRelecture({ nom, etat: 'en cours', detail: tri.raison }))
-  noter($, `Relecteur lancé sur ${fichiers.length} fichiers, ${compte} sur ${PLAFOND_RELECTURES} dans cette session (${tri.raison})`)
+  noter($, `Relecteur lancé sur ${fichiers.length} fichiers, ${compte} sur ${PLAFOND_RELECTURES} dans cette conversation (${tri.raison})`)
 }
 
 // Plafond atteint : le Relecteur est arrêté, la session peut en relancer un.

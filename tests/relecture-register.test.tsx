@@ -351,3 +351,30 @@ test('un employé appelé qui finit pendant une relecture : son rendu revient à
   // Et la relecture reste celle du Builder : le rendu du Créateur n'est pas devenu un verdict.
   expect(await pastille($)).toContain('relecture Builder : en cours')
 })
+
+// Le plafond borne une conversation, pas le processus : sans remise à zéro, une session restait muette jusqu'à la fin du processus, /clear compris.
+test('plafond : un /clear le remet à zéro, la conversation suivante est triée', async ($, on) => {
+  const tris: any[] = []
+  const m = await preparer($, on, (e) => (tris.push(e), tri(true)))
+  m.disque[DEPOT + '/src/auto.ts'] = 'export {}\n'
+  m.disque[DEPOT + '/src/journal.ts'] = 'export {}\n'
+  await dire($, '@builder corrige la garde de dépense')
+  await tour($, m)
+  for (const lot of [[DEPOT + '/src/auto.ts'], [DEPOT + '/src/journal.ts']]) {
+    await finirSousAgent(m, m.agents.at(-1).id, TYPE, 'verdict:: ok — rien vu')
+    await m.horloge.settle()
+    await m.horloge.advance(60_000)
+    await tour($, m, lot)
+  }
+  // Le troisième Relecteur rend aussi : la place est libre, seul le plafond tient encore la session muette.
+  await finirSousAgent(m, m.agents.at(-1).id, TYPE, 'verdict:: ok — rien vu')
+  await m.horloge.settle()
+  expect(relectures(m).length).toBe(3)
+  expect(await pastille($)).toContain('plafond atteint (3)')
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+  await dire($, '@builder corrige autrement')
+  await m.horloge.advance(60_000)
+  await tour($, m)
+  expect(tris.length).toBe(4)
+  expect(relectures(m).length).toBe(4)
+})
