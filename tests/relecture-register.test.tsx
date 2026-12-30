@@ -146,13 +146,14 @@ test('verdict bloquant, message refusé : une note, jamais rien de perdu', async
   expect((m.notes ?? []).map((n: any) => n.message.content[0].text as string).join('')).toContain('verdict bloquant')
 })
 
-test('tri négatif : aucun Relecteur, et le panneau reste muet', async ($, on) => {
+// Sans --debug, « tri parti, verdict non » et « tri jamais parti » étaient indiscernables : la pastille, une seule ligne remplacée, le dit.
+test('tri négatif : aucun Relecteur, mais la pastille dit que le tri est passé', async ($, on) => {
   const m = await preparer($, on, () => tri(false, 'renommage seulement'))
   await dire($, '@builder renomme une variable')
   await tour($, m)
   expect(relectures(m).length).toBe(0)
   expect(journal(m).join('\n')).toContain('rien à relire : renommage seulement')
-  expect(await pastille($)).toBeNull()
+  expect(await pastille($)).toBe('relecture Builder : rien à relire — renommage seulement')
 })
 
 test('ni code touché, ni employé concerné, ni tour interrompu : pas de tri', async ($, on) => {
@@ -332,6 +333,36 @@ test('coût du Relecteur : les jetons de son tour vont au journal, comme ceux du
   await finirSousAgent(m, m.agents.at(-1).id, TYPE, { answer: '', reason: 'aborted' })
   await m.horloge.settle()
   expect(journal(m)).toContain('equipe-ia: relecture Relecteur Builder coût inconnu (rien compté)')
+})
+
+// Le coût du Relecteur est la seule dépense qui compte ; le journal debug n'existe que sous `claude --debug`.
+test('coût du Relecteur : la pastille du verdict le porte, lisible sans --debug', async ($, on) => {
+  const m = await preparer($, on, () => tri(true))
+  await dire($, '@builder corrige')
+  await tour($, m)
+  await finirSousAgent(m, m.agents.at(-1).id, TYPE, 'verdict:: ok — rien vu')
+  await m.horloge.settle()
+  expect(await pastille($)).toBe('relecture Builder : ok — rien vu · 47k jetons')
+})
+
+// Un /clear ouvre une autre conversation : le verdict d'un Relecteur en vol y tomberait en parlant de fichiers dont on ne discute plus.
+test('/clear pendant une relecture : le Relecteur en vol est arrêté, la pastille effacée, son verdict n’entre plus', async ($, on) => {
+  const m = await preparer($, on, () => tri(true))
+  await dire($, '@builder corrige la garde de dépense')
+  await tour($, m)
+  const id = m.agents.at(-1).id as string
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+  await m.horloge.settle()
+  expect(m.appels.some((a: any) => a.tool === 'TaskStop' && a.task_id === id)).toBe(true)
+  expect(await pastille($)).toBeNull()
+  await finirSousAgent(m, id, TYPE, 'verdict:: bloquant — trop tard')
+  await m.horloge.settle()
+  expect(messages(m)).toEqual([])
+  // Et la place est rendue : la conversation suivante peut en lancer un.
+  await dire($, '@builder corrige encore')
+  m.disque[DEPOT + '/src/auto.ts'] = 'export {}\n'
+  await tour($, m, [DEPOT + '/src/auto.ts'])
+  expect(relectures(m).length).toBe(2)
 })
 
 // M11 (PR #30) : le garde de `rendreRelecture` est bien l'identité du Relecteur, pas « une relecture court ».

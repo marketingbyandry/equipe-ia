@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { TurnUsage } from 'claude-code'
 import { extraireFait } from '../src/journal'
-import { PLAFOND_RELECTURES, PLAFOND_RELECTURE_MS, aTrier, lireTri, lireVerdict, ligneRelecture, messageVerdict, promptRelecture, promptTri } from '../src/relecture'
+import { PLAFOND_RELECTURES, PLAFOND_RELECTURE_MS, aTrier, jetons, lireTri, lireVerdict, ligneRelecture, messageVerdict, promptRelecture, promptTri } from '../src/relecture'
 import { employe, proc, rafraichir, tronquer } from './actions'
 import type { Dollar } from './actions'
 import { carrefoursActifs, fichiersTouches } from './carrefours'
@@ -53,13 +53,16 @@ export async function oublierRelectures($: Dollar): Promise<void> {
   encours = null
   await update($, relecteurAuto, (v) => ({ ...v, id: null }))
   await poser($, null)
-  noter($, 'Relecteur orphelin arrêté au rechargement du mod')
+  noter($, 'Relecteur en vol arrêté et oublié')
 }
 
 // Fin d'une conversation par `/clear` : le processus continue sous une nouvelle session, sans session.start derrière, et l'état tenu par le moteur, lui, reste.
-// Sans cette remise à zéro, une session qui a atteint le plafond resterait muette jusqu'à la fin du processus, alors que le plafond borne une conversation.
-export async function oublierPlafond($: Dollar): Promise<void> {
+// Le plafond repart à zéro (il borne une conversation : sans cela, une session qui l'a atteint resterait muette jusqu'à la fin du processus),
+// et le Relecteur en vol est arrêté comme au rechargement du mod : son verdict tomberait dans la conversation suivante, sur des fichiers dont on ne discute plus.
+export async function oublierConversation($: Dollar): Promise<void> {
+  // Le compte d'abord : même si l'arrêt échoue (place laissée prise), la conversation suivante repart avec son plafond à zéro.
   await update($, relecteurAuto, (v) => ({ ...v, compte: 0 }))
+  await oublierRelectures($)
 }
 
 // Fin d'un tour, tous les turn.complete : décide s'il y a matière à trier, puis lance le tri hors du tour.
@@ -89,6 +92,7 @@ export async function surFinDeTour($: Dollar, e: { agentId?: string; isAborted: 
 }
 
 // Tri par Haiku, même chemin que le mode Auto (src/auto.ts) : un petit budget, et toute panne vaut « pas de relecture ».
+// `maxTokens` borne une réponse, pas la dépense de l'appel : la réflexion de Haiku est facturée en sortie et le `usage` du moteur somme les réponses d'un appel qui s'y est repris (README, « Ce que maxTokens borne vraiment »).
 async function trier($: Dollar, cle: string, fichiers: string[], rendu: string | null): Promise<void> {
   const nom = employe(cle)?.nom ?? cle
   const r = await $.model.complete({ model: 'claude-haiku-5-5', prompt: promptTri({ nom, fichiers, rendu }), maxTokens: 60, timeoutMs: 2500 })
@@ -96,7 +100,11 @@ async function trier($: Dollar, cle: string, fichiers: string[], rendu: string |
   noter($, `tri ${cle} ${fichiers.length} fichiers ${r.usage.input_tokens} jetons en entrée ${r.usage.output_tokens} en sortie`)
   const tri = r.isAnswered ? lireTri(r.text) : null
   if (tri === null) return noter($, `tri sans réponse exploitable (${r.isAnswered ? 'JSON illisible' : r.reason})`)
-  if (!tri.relire) return noter($, `rien à relire : ${tri.raison}`)
+  if (!tri.relire) {
+    // Le tri est passé et a dit non : la pastille le porte, sinon ce silence ressemble à un tri qui n'est jamais parti.
+    await poser($, ligneRelecture({ nom, etat: 'rien à relire', detail: tri.raison }))
+    return noter($, `rien à relire : ${tri.raison}`)
+  }
   const [type] = await enregistrerEmploye($, 'relecteur', ['lecture-seule'])
   const description = `Relecture auto · ${nom} #${++proc.numero}`
   const lance = await $.agent.spawn({ prompt: promptRelecture({ nom, fichiers, rendu, raison: tri.raison }), description, subagentType: type! })
@@ -142,7 +150,7 @@ export async function rendreRelecture($: Dollar, agentId: string, answer: string
     return true
   }
   const v = lireVerdict(answer)
-  await poser($, ligneRelecture({ nom, etat: v.bloquant ? 'bloquant' : 'ok', detail: tronquer(v.resume, 80), plafond }))
+  await poser($, ligneRelecture({ nom, etat: v.bloquant ? 'bloquant' : 'ok', detail: tronquer(v.resume, 80), cout: jetons(usage), plafond }))
   if (!v.bloquant) {
     noter($, `verdict ok, gardé dans le panneau : ${v.resume}`)
     return true

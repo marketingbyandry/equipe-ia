@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { PLAFOND_RELECTURES, aTrier, estCode, lireTri, lireVerdict, ligneRelecture, messageVerdict, promptRelecture, promptTri } from '../src/relecture'
+import { PLAFOND_RELECTURES, aTrier, estCode, jetons, lireTri, lireVerdict, ligneRelecture, messageVerdict, promptRelecture, promptTri } from '../src/relecture'
 
 const base = { titulaire: 'builder', interrompu: false, enCours: false, relectures: 0, fichiers: ['src/liberte.ts'], dernierLot: [] as string[] }
 
@@ -79,6 +79,17 @@ test('messageVerdict et ligneRelecture', () => {
   expect(ligneRelecture({ nom: 'Builder', etat: 'bloquant', detail: 'jeton exposé' })).toBe('⚠ relecture Builder : bloquant — jeton exposé')
   // Plafond atteint : la pastille dit que plus aucune relecture ne partira dans cette session.
   expect(ligneRelecture({ nom: 'Builder', etat: 'ok', detail: 'rien vu', plafond: true })).toBe('relecture Builder : ok — rien vu · plafond atteint (3)')
+  // Le tri qui dit non laisse sa trace : « tri parti, verdict non » ne doit pas ressembler à « tri jamais parti ».
+  expect(ligneRelecture({ nom: 'Builder', etat: 'rien à relire', detail: 'commentaire seul' })).toBe('relecture Builder : rien à relire — commentaire seul')
+  // Coût du Relecteur, la seule vraie dépense : sur la pastille, donc lisible sans --debug.
+  expect(ligneRelecture({ nom: 'Builder', etat: 'ok', detail: 'rien vu', cout: '47k jetons' })).toBe('relecture Builder : ok — rien vu · 47k jetons')
+  expect(ligneRelecture({ nom: 'Builder', etat: 'ok', detail: 'rien vu', cout: '47k jetons', plafond: true })).toBe('relecture Builder : ok — rien vu · 47k jetons · plafond atteint (3)')
+})
+
+test('jetons : tous les comptes du tour, arrondis au millier, rien quand le moteur n’a rien compté', () => {
+  expect(jetons({ input_tokens: 1200, output_tokens: 340, cache_read_input_tokens: 45_000, cache_creation_input_tokens: 0 })).toBe('47k jetons')
+  expect(jetons({ input_tokens: 150, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })).toBe('170 jetons')
+  expect(jetons(undefined)).toBe(undefined)
 })
 
 test('promptRelecture : lecture seule, fichiers, raison du tri, format du verdict', () => {
