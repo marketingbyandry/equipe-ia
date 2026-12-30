@@ -72,6 +72,16 @@ export function lireVerdict(texte: string): { bloquant: boolean; resume: string 
 export const messageVerdict = (x: { nom: string; fichiers: readonly string[]; texte: string }): string =>
   `Relecture automatique du travail de ${x.nom} (${x.fichiers.join(', ')}) : verdict bloquant. Texte du Relecteur, pas un message d'Antoine :\n\n${x.texte}`
 
-// Pastille du panneau. `plafond` : plus aucune relecture ne partira dans cette conversation, le panneau le dit.
-export const ligneRelecture = (x: { nom: string; etat: 'en cours' | 'ok' | 'bloquant'; detail: string; plafond?: boolean }): string =>
-  `${x.etat === 'bloquant' ? '⚠ ' : ''}relecture ${x.nom} : ${x.etat}${x.detail === '' ? '' : ` — ${x.detail}`}${x.plafond === true ? ` · plafond atteint (${PLAFOND_RELECTURES})` : ''}`
+// Jetons d'un tour, tous comptes confondus : un ordre de grandeur sur la pastille, pas une facture (le journal debug, lui, garde le détail).
+// `undefined` quand le moteur n'a rien compté (tour interrompu, erreur d'API) : la pastille n'invente pas un coût.
+export const jetons = (u?: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }): string | undefined => {
+  if (u === undefined) return undefined
+  const n = u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens
+  return `${n < 1000 ? n : `${Math.round(n / 1000)}k`} jetons`
+}
+
+// Pastille du panneau, une seule ligne toujours remplacée : le dernier état de la relecture, jamais une ligne de plus par tour.
+// `rien à relire` : le tri est passé et a dit non — sans lui, « tri parti, verdict non » et « tri jamais parti » se ressemblent.
+// `cout` : ce que le Relecteur a coûté, la seule vraie dépense, lisible sans `claude --debug`. `plafond` : plus aucune relecture ne partira dans cette conversation.
+export const ligneRelecture = (x: { nom: string; etat: 'en cours' | 'ok' | 'bloquant' | 'rien à relire'; detail: string; cout?: string; plafond?: boolean }): string =>
+  `${x.etat === 'bloquant' ? '⚠ ' : ''}relecture ${x.nom} : ${x.etat}${x.detail === '' ? '' : ` — ${x.detail}`}${x.cout === undefined ? '' : ` · ${x.cout}`}${x.plafond === true ? ` · plafond atteint (${PLAFOND_RELECTURES})` : ''}`
