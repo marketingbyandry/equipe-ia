@@ -40,6 +40,10 @@ declare module 'claude-code' {
       // Commande interne : appels à demander_a depuis le dernier message d'Antoine, et lignes « en cours » du panneau.
       appelsInternes: number
       enCours: Shaped<string[]>
+      // Relecture concurrente : pastille du panneau (null : aucune relecture automatique dans cette session).
+      relecture: string | null
+      // Relecteur automatique en vol (son id) et relectures déjà payées dans cette session : tenus par le moteur, la mémoire du mod repart à vide à chaque rechargement.
+      relecteurAuto: Shaped<{ id: string | null; compte: number }>
     }
   }
 }

@@ -298,6 +298,19 @@ export async function traceFichier($: Dollar, chemin: string, agent: string | un
   })
 }
 
+// Fichiers que cette session a touchés depuis `depuis` (chemin relatif au dépôt quand il y en a un) : les traces de traceFichier relues, pas un second relevé.
+// shortcut: ne voit que les Edit et Write (une écriture par Bash n'y est pas), et rien si les carrefours sont éteints ; à revoir si un employé écrit surtout par Bash.
+export async function fichiersTouches($: Dollar, depuis: number): Promise<string[]> {
+  try {
+    if (!(await carrefoursActifs($))) return []
+    const f = await lireMien($, await $.session.id())
+    return f.traces.filter((t) => t.type === 'fichier' && t.t >= depuis).map((t) => t.rel ?? t.chemin ?? '').filter((c) => c !== '')
+  } catch (err) {
+    noter($, 'fichiers touchés', err)
+    return []
+  }
+}
+
 // Rendu : fin de tour, PR créée ou réponse d'un employé appelé. Sans lien, `cle` dit lequel il remplace ; un même lien ne fait qu'une trace.
 export async function traceRendu($: Dollar, r: { cle: string; employe: string | null; sujet: string | null; lien: string | null; agent?: string }): Promise<void> {
   await ecrire($, 'rendu', async (sid, now) => {
