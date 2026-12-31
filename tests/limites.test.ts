@@ -38,6 +38,14 @@ test('coût : préfixe le plus long (sonnet-5-5 et non sonnet-5), modèle inconn
   expect(e?.type === 'appel' && e.appel.inconnu).toBe(true)
 })
 
+// Page tarifs officielle relevée le 31/12/2026 : sans ces lignes, ces modèles étaient comptés à 0 $.
+test('coût : Opus 5 et 5.6, Sonnet 5.6', () => {
+  const u = { input_tokens: 1_000_000, output_tokens: 1_000_000, cache_creation_input_tokens: 2_000_000, cache_creation: { ephemeral_1h_input_tokens: 1_000_000 }, cache_read_input_tokens: 1_000_000 }
+  expect(r(coutAppel('claude-opus-5', u)?.cout)).toBe(r(5 + 25 + 6.25 + 10 + 0.5))
+  expect(r(coutAppel('claude-opus-5-6', u)?.cout)).toBe(r(4 + 20 + 5 + 8 + 0.2))
+  expect(r(coutAppel('claude-sonnet-5-6', u)?.cout)).toBe(r(2 + 10 + 2.5 + 4 + 0.1))
+})
+
 test('dédoublonnage : message.id + requestId, la plus chère gagne, entre fichiers aussi', () => {
   const m = new Map<string, Appel>()
   for (const l of [appel('m1', 'r1', 'claude-haiku-4-5', { output_tokens: 10 }), appel('m1', 'r1', 'claude-haiku-4-5', { output_tokens: 500 }), appel('m1', 'r2', 'claude-haiku-4-5', { output_tokens: 20 })]) {

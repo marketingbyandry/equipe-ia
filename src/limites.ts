@@ -1,7 +1,10 @@
 // Coût équivalent API et limites atteintes, lus dans les transcripts Claude Code (voir scripts/mesurer-limites.ts).
-// Tarifs en $ par million de tokens, datés du 16/12/2026 : entrée, sortie, cache 5 min, cache 1 h, lecture du cache.
+// Tarifs en $ par million de tokens, datés du 31/12/2026 : entrée, sortie, cache 5 min, cache 1 h, lecture du cache.
 const TARIFS: Record<string, [number, number, number, number, number]> = {
+  'opus-5-6': [4, 20, 5, 8, 0.2],
   'opus-5-5': [4, 20, 5, 8, 0.2],
+  'opus-5': [5, 25, 6.25, 10, 0.5],
+  'sonnet-5-6': [2, 10, 2.5, 4, 0.1],
   'sonnet-5-5': [2, 10, 2.5, 4, 0.1],
   'haiku-4-5': [1, 5, 1.25, 2, 0.1],
   'opus-4-8': [5, 25, 6.25, 10, 0.5],
